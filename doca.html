@@ -488,7 +488,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v501</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v502</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -13130,6 +13130,7 @@ const PERF_MARCAS={lab8:'LAB 8',arabe:'Árabe'};
 const PERF_LAB8=new Set('effervescent effervescentsummer summer efvsummer efv sonatyblue allumer alumer allumersport acquadiotto bluedelab8 bullet clubblue codigo8 deepventus dom8 dom8homme eaudemiyako eaudemiako miyako miako enigmatico enigmaperfeito jobselixir jobsintense savana bluesavana woodgreen oudpremium oldpremium nectarhoney windstorm spicyflame vision strategy vanilla alzahabi zafar angeline diamant dolceblue lavita madamebelle misssunshine thenight solene donatella afrodisia infinityintensewomen infinityintensemen provoking pistacchiointenso chocolateintenso cherryintense therustic thewave eaudedominique audaz etienne'.split(' '));
 function perfMarca(p){
   if(PERF_MARCAS[p.perfMarca]) return p.perfMarca;
+  if(perfDoMike(p)) return 'arabe';
   const t=normalizarTexto(perfTexto(p)+' '+(p.fornecedor||''));
   if(/lab ?8|\bfluy\b|\blf ?8\b/.test(t)) return 'lab8';
   if(PERF_LAB8.has(normalizarTexto(perfNomeBase(p)).replace(/[^a-z0-9]/g,''))) return 'lab8';
@@ -13184,12 +13185,12 @@ function perfCalcular(){
     const usaRitmo=!!rit&&rit.media>ponderada, media=usaRitmo?rit.media:ponderada;
     const full=fi?(fi.aptas||0)+(fi.transf||0)+(k.emProcessamento||0):0;
     const demanda=media*(c.prazo+c.cobertura)*(1+c.margem/100);
-    const l={p,tipo,conferir:!!conferir,fi,media,ponderada,rit:usaRitmo?rit:null,full,proprio:Math.max(0,Math.ceil(demanda-full-1e-9)),doKit:0,
+    const l={p,tipo,conferir:!!conferir,fi,media,ponderada,rit:usaRitmo?rit:null,full,proprio:p.repoPausada?0:Math.max(0,Math.ceil(demanda-full-1e-9)),doKit:0,
       dias:media>0?full/media:null,fora:0,usado:0,comprar:0,frascos:0,semComponente:false};
     linhas.set(p.id,l); return l;
   };
   state.produtos.forEach(p=>{
-    if(!vivo(p)||p.repoPausada) return;
+    if(!vivo(p)||(p.repoPausada&&!perfDoMike(p))) return;
     const t=perfTipo(p); if(t) nova(p,t);
   });
   /* explode os kits nos componentes (aceita kit dentro de kit, ignora referência circular) */
@@ -13218,7 +13219,10 @@ function perfCalcular(){
     if(l.tipo==='kit'){ l.comprar=l.semComponente?l.repor:0; return; }
     if(pool[base.id]===undefined) pool[base.id]=(base.qtd.comprar||0)+(base.qtd.coletar||0)+totalNoGalpao(base);
     l.fora=pool[base.id];
-    l.usado=Math.min(l.repor,l.fora); pool[base.id]-=l.usado;
+    l.usado=Math.min(l.repor,l.fora);
+    /* o que existe de verdade (galpão + a coletar) sai primeiro; o resto é só pedido em aberto em Comprar */
+    l.tem=Math.min(l.usado,Math.max(0,l.fora-(base.qtd.comprar||0))); l.pedido=l.usado-l.tem;
+    pool[base.id]-=l.usado;
     l.comprar=l.repor-l.usado;
     if(l.tipo==='decant'){
       l.rende=Math.max(1,Math.floor(c.mlUtil/PERF_ML_DECANT));
@@ -13262,8 +13266,9 @@ async function perfAtualizarLoja(loja){
 }
 function perfTabela(ls,tipo){
   const dec=tipo==='decant';
-  const tit={frasco:'🧴 Frasco grande',decant:'💧 Decant',kit:'📦 Kits'}[tipo];
-  const vis=(perfSoFaltantes?ls.filter(l=>l.repor>0):ls).slice().sort(perfOrdenar);
+  const tit={mike:'🤝 MIKE',frasco:'🧴 Frasco grande',decant:'💧 Decant',kit:'📦 Kits'}[tipo];
+  /* MIKE mostra sempre TODOS os frascos da sociedade, mesmo com "Só quem precisa repor" marcado */
+  const vis=(perfSoFaltantes&&tipo!=='mike'?ls.filter(l=>l.repor>0):ls).slice().sort(perfOrdenar);
   const totFr=ls.reduce((s,l)=>s+(tipo==='kit'?0:l.frascos),0);
   const detFull=l=>`Aptas: ${fmtInt(l.fi?l.fi.aptas:0)} · Em transferência: ${fmtInt(l.fi?l.fi.transf:0)} · Em processamento: ${fmtInt(l.full-(l.fi?(l.fi.aptas||0)+(l.fi.transf||0):0))}`;
   const detFora=l=>{ const b=produtoEfetivo(l.p); return `${b.id!==l.p.id?`Estoque do SKU ${b.sku} (${b.loja}) · `:''}Galpão: ${fmtInt(totalNoGalpao(b))} · A coletar: ${fmtInt(b.qtd.coletar)} · A comprar (já pedido): ${fmtInt(b.qtd.comprar)}`; };
@@ -13277,8 +13282,8 @@ function perfTabela(ls,tipo){
       ${tipo==='kit'?'<th class="num" title="Quanto falta no Full pra cobrir o prazo + a cobertura">Repor (un.)</th>':''}
       <th class="num">7 / 15 / 30 dias</th><th class="num">Média/dia</th><th class="num">No Full</th><th class="num">Dura</th></tr></thead><tbody>
       ${vis.map(l=>`<tr>
-        <td class="mono" title="${esc(l.p.mlTitulo||l.p.codigo||'')}">${esc(l.p.sku)}${medalhaProduto(l.p)}${l.rit&&l.rit.novo?' <span class="badge cam">novo</span>':''}${l.fi&&!((l.fi.aptas||0)>0)?' <span class="badge pend">zerado</span>':''}${l.p.mlStatus==='paused'?' <span class="badge">pausado</span>':''}${l.conferir?' <span class="tag-zero">conferir tipo</span>':''}${l.semComponente?' <span class="tag-zero" title="Cadastre os perfumes do kit em Produtos → Kit pra eles entrarem na compra">sem componentes</span>':''}</td>
-        ${tipo!=='kit'?`<td class="num" title="${esc(`Falta no Full: ${fmtInt(l.repor)} un.${l.doKit?` (${fmtInt(l.doKit)} pra kits)`:''} · Já descontado — ${detFora(l)}`)}">${l.frascos>0?`<b style="color:var(--gold);font-size:15px">${fmtInt(l.frascos)}</b>${dec?`<div class="hint" style="margin:0">pra ${fmtInt(l.comprar)} decants</div>`:''}${l.usado?`<div class="hint okv" style="margin:0">+ ${fmtInt(l.usado)} que já tem</div>`:''}`:(l.repor>0?`<span class="okv" style="font-size:12px">já tem ${fmtInt(l.repor)}</span>`:'<span class="muted">—</span>')}</td>`:''}
+        <td class="mono" title="${esc(l.p.mlTitulo||l.p.codigo||'')}">${esc(l.p.sku)}${medalhaProduto(l.p)}${l.rit&&l.rit.novo?' <span class="badge cam">novo</span>':''}${l.fi&&!((l.fi.aptas||0)>0)?' <span class="badge pend">zerado</span>':''}${l.p.repoPausada?' <span class="badge" title="Aviso de ruptura pausado: não entra na compra">sem repor</span>':''}${l.p.mlStatus==='paused'?' <span class="badge">pausado</span>':''}${l.conferir?' <span class="tag-zero">conferir tipo</span>':''}${l.semComponente?' <span class="tag-zero" title="Cadastre os perfumes do kit em Produtos → Kit pra eles entrarem na compra">sem componentes</span>':''}</td>
+        ${tipo!=='kit'?`<td class="num" title="${esc(`Falta no Full: ${fmtInt(l.repor)} un.${l.doKit?` (${fmtInt(l.doKit)} pra kits)`:''} · Já descontado — ${detFora(l)}`)}">${l.frascos>0?`<b style="color:var(--gold);font-size:15px">${fmtInt(l.frascos)}</b>${dec?`<div class="hint" style="margin:0">pra ${fmtInt(l.comprar)} decants</div>`:''}${l.tem?`<div class="hint okv" style="margin:0">+ ${fmtInt(l.tem)} que já tem</div>`:''}${l.pedido?`<div class="hint" style="margin:0;color:#FFE08A">+ ${fmtInt(l.pedido)} já em Comprar</div>`:''}`:(l.repor>0?`${l.tem?`<div class="okv" style="font-size:12px">já tem ${fmtInt(l.tem)}</div>`:''}${l.pedido?`<div style="font-size:12px;color:#FFE08A">${fmtInt(l.pedido)} já em Comprar</div>`:''}`:'<span class="muted">—</span>')}</td>`:''}
         ${tipo==='kit'?`<td class="num">${fmtInt(l.repor)}</td>`:''}
         <td class="num">${l.fi?`${fmtInt(l.fi.v7)} / ${fmtInt(l.fi.v15)} / ${fmtInt(l.fi.v30)}`:'<span class="muted">—</span>'}</td>
         <td class="num"${l.rit?` title="Pela média ponderada seria ${l.ponderada.toFixed(2).replace('.',',')}. Aqui conta só os dias em que estava à venda${l.rit.disp<perfCfg().diasMin?` (dividido por ${perfCfg().diasMin}, o mínimo configurado)`:''}."`:''}>${l.media>0?l.media.toFixed(2).replace('.',','):'<span class="muted">—</span>'}${l.rit?`<div class="hint cam" style="margin:0">${fmtInt(l.rit.un)} un. em ${fmtInt(l.rit.disp)} dia${l.rit.disp===1?'':'s'}</div>`:''}</td>
@@ -13337,7 +13342,7 @@ function renderPerfumes(){
       ${ls.some(x=>x.fi&&x.fi.v30>0&&!x.p.mlVendasDia)?'<div class="aviso atencao"><span>ℹ</span><span>Ainda sem a venda dia a dia de alguns perfumes desta loja: esses estão só pela média ponderada. Clique em <b>Atualizar vendas e estoque</b>. Se o aviso continuar, falta publicar o server.js novo.</span></div>':''}
       ${marcas.map(k=>{ const m=ls.filter(x=>perfMarca(x.p)===k&&x.tipo!=='kit'); return `
         <div class="estmin-head" style="margin:22px 0 10px;padding-bottom:8px;border-bottom:2px solid var(--gold)"><h2 style="margin:0;font-size:19px">${PERF_MARCAS[k]}</h2><b style="color:var(--gold)">${fmtInt(frascos(m))} frasco(s) a comprar</b></div>
-        ${['frasco','decant'].filter(t=>m.some(x=>x.tipo===t)).map(t=>perfTabela(m.filter(x=>x.tipo===t),t)).join('')||'<p class="empty-inline">Nenhum SKU desta marca nesta loja.</p>'}`; }).join('')}
+        ${['mike','frasco','decant'].map(t=>[t,m.filter(x=>(x.tipo==='frasco'&&perfDoMike(x.p)?'mike':x.tipo)===t)]).filter(x=>x[1].length).map(x=>perfTabela(x[1],x[0])).join('')||'<p class="empty-inline">Nenhum SKU desta marca nesta loja.</p>'}`; }).join('')}
       ${ls.some(x=>x.tipo==='kit')?perfTabela(ls.filter(x=>x.tipo==='kit'),'kit'):''}
       ${candidatos.length?`<details class="card" id="perfCorrigir" ${perfCorrigirAberto?'open':''}><summary>Corrigir ou incluir SKU</summary>
         <div class="envio-full-row" style="margin-top:12px">
