@@ -488,7 +488,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v496</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v497</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -13074,10 +13074,11 @@ function imprimirRelatorioEstoqueMinimo(loja){
    - decant: o que falta comprar vira frasco de 100 ml (ml aproveitáveis ÷ ml do decant), depois de
      descontar a sobra dos frascos abertos, digitada na tela (p.perfMlAberto).
    - kit com componentes: a necessidade do kit é somada nos componentes; o kit em si não é comprado.
-   O que é editado aqui fica em p.perfTipo/p.perfMlDecant/p.perfMlAberto e state.full.cfg.perf. */
+   O que é editado aqui fica em p.perfTipo/p.perfMarca/p.perfMlDecant/p.perfMlAberto e state.full.cfg.perf. */
 let perfSub=STORES.includes('Dor Block')?'Dor Block':STORES[0]; // loja aberta, ou 'lista'
 let perfSoFaltantes=true;
 let perfSincronizando=false;
+let perfCorrigirAberto=false;
 const PERF_TIPOS={frasco:'Frasco grande',decant:'Decant',kit:'Kit',nao:'Não é perfume'};
 function perfCfg(){
   const c=state.full.cfg;
@@ -13086,7 +13087,7 @@ function perfCfg(){
   return {prazo:num(c.perf.prazo,7),cobertura:num(c.perf.cobertura,30),margem:num(c.perf.margem,0),mlUtil:num(c.perf.mlUtil,95)||95};
 }
 function perfTexto(p){ return `${p.sku||''} ${p.mlTitulo||''} ${p.codigo||''}`; }
-/* tipo sugerido pelo SKU/título - sempre dá pra corrigir na tela (p.perfTipo manda) */
+/* tipo sugerido pelo SKU/título - sempre dá pra corrigir em "Corrigir ou incluir SKU" (p.perfTipo manda) */
 function perfTipoAuto(p){
   const t=normalizarTexto(perfTexto(p));
   if(/valvula|borrifador|atomizador|porta.?perfume|^frascos? de vidro|frascos? vazio|aromatizador|organizador|box olfativo|fita olfativa/.test(t)&&!/decan/.test(t)) return null;
@@ -13105,6 +13106,19 @@ function perfTipo(p){
   /* kit com componentes nunca é comprado como unidade, mesmo que marquem outro tipo */
   if(componentesDe(p).length) return (p.perfTipo||perfTipoAuto(p))?'kit':null;
   return p.perfTipo||perfTipoAuto(p);
+}
+/* marca (07/12, Felipe: "separar por marca, no caso lab 8 e árabe"): LAB 8 tem prioridade porque a
+   própria LAB 8 tem uma linha "árabe". Quem não der pra reconhecer fica em "Outras marcas" até
+   alguém corrigir (p.perfMarca), em vez de cair calado na marca errada. */
+const PERF_MARCAS={lab8:'LAB 8',arabe:'Árabe',outra:'Outras marcas'};
+const PERF_LAB8=new Set('effervescent effervescentsummer summer sonatyblue allumer alumer allumersport acquadiotto bluedelab8 bullet clubblue codigo8 deepventus dom8 dom8homme eaudemiyako eaudemiako miyako miako enigmatico enigmaperfeito jobselixir jobsintense savana bluesavana woodgreen oudpremium oldpremium nectarhoney windstorm spicyflame vision strategy vanilla alzahabi zafar angeline diamant dolceblue lavita madamebelle misssunshine thenight solene donatella afrodisia infinityintensewomen infinityintensemen provoking pistacchiointenso chocolateintenso cherryintense therustic thewave eaudedominique audaz etienne'.split(' '));
+function perfMarca(p){
+  if(PERF_MARCAS[p.perfMarca]) return p.perfMarca;
+  const t=normalizarTexto(perfTexto(p)+' '+(p.fornecedor||''));
+  if(/lab ?8|\bfluy\b|\blf ?8\b/.test(t)) return 'lab8';
+  if(PERF_LAB8.has(normalizarTexto(perfNomeBase(p)).replace(/[^a-z0-9]/g,''))) return 'lab8';
+  if(/rasasi|hawas|jbeil|lattafa|latafa|lataffa|khamrah|\basad|fakhar|yara|maahir|armaf|club ?de ?nuit|odyssey|afnan|9 ?pm|supremacy|turathi|bidaya|maktub|blind ?ecstasy|griss|vanilla ?vibe|alhambra|wataniah|attar|rayhaan|french ?avenue|liquid ?brun|fragrance ?world|arabiyat|riiffs|asrar|khadlaj|zimaya|orientica|haramain|zaafaran|\bemper\b|paris ?corner|gulf ?orchid|arabe|dubai|emirados/.test(t)) return 'arabe';
+  return 'outra';
 }
 function perfMlDecant(p){
   if(p.perfMlDecant>0) return p.perfMlDecant;
@@ -13182,7 +13196,7 @@ function perfListaCompra(linhas){
   linhas.forEach(l=>{
     if(l.tipo==='kit'||!l.frascos) return;
     const nome=perfNomeBase(l.p), ch=normalizarTexto(nome).replace(/[^a-z0-9]/g,'');
-    const x=m[ch]=m[ch]||{nome,venda:0,decant:0,lojas:{},fornecedores:new Set(),valor:0,semCusto:false};
+    const x=m[ch]=m[ch]||{nome,marca:perfMarca(l.p),venda:0,decant:0,lojas:{},fornecedores:new Set(),valor:0,semCusto:false};
     x[l.tipo==='decant'?'decant':'venda']+=l.frascos;
     x.lojas[l.p.loja]=(x.lojas[l.p.loja]||0)+l.frascos;
     const f=produtoEfetivo(l.p).fornecedor; if(f) x.fornecedores.add(f);
@@ -13192,26 +13206,7 @@ function perfListaCompra(linhas){
 }
 function perfTextoLista(lista,titulo){
   const t=lista.reduce((s,x)=>s+x.venda+x.decant,0);
-  return `*${titulo}* — ${fmtData(hoje())}\n\n`+lista.map(x=>`${x.venda+x.decant}x ${x.nome}${x.venda&&x.decant?` (${x.venda} venda + ${x.decant} decant)`:(x.decant?' (decant)':'')}`).join('\n')+`\n\nTotal: ${t} frasco(s)`;
-}
-/* manda pro Comprar o que falta - decant vai em UNIDADES de decant (é assim que o estoque dele é
-   controlado), com a quantidade de frascos na observação */
-function perfMandarComprar(ls){
-  const l=ls.filter(x=>x.tipo!=='kit'&&x.comprar>0);
-  if(!l.length){ toast('Nada pra comprar aqui.'); return; }
-  const fr=l.reduce((s,x)=>s+x.frascos,0);
-  confirmAction(`Criar ${l.length} pedido(s) em Comprar, somando ${fmtInt(fr)} frasco(s)? Importante: crie o envio FULL desses SKUs só depois de clicar em "Comprei" — se criar antes, o Doca gera outro pedido de compra pra mesma quantidade.`,()=>{
-    batch('reposição de perfumes → Comprar',()=>{
-      l.forEach(x=>{
-        const base=produtoEfetivo(x.p);
-        if(!Array.isArray(base.pedidos)) base.pedidos=[];
-        const obs=x.tipo==='decant'?`${x.frascos} FRASCO(S) DE 100 ML PRA DECANT DE ${x.ml} ML`:'';
-        base.pedidos.push({...novoPedido(x.comprar,obs),origem:'Reposição Perfumes',envioId:''});
-        sincronizarPedidos(base); base.atualizadoEm=Date.now();
-      });
-    });
-    toast(`✓ ${l.length} pedido(s) em Comprar.`);
-  });
+  return `*${titulo}* — ${fmtData(hoje())}\n\n`+Object.keys(PERF_MARCAS).filter(k=>lista.some(x=>x.marca===k)).map(k=>`*${PERF_MARCAS[k]}*\n`+lista.filter(x=>x.marca===k).map(x=>`${x.venda+x.decant}x ${x.nome}${x.venda&&x.decant?` (${x.venda} venda + ${x.decant} decant)`:(x.decant?' (decant)':'')}`).join('\n')).join('\n\n')+`\n\nTotal: ${t} frasco(s)`;
 }
 async function perfAtualizarLoja(loja){
   if(perfSincronizando||mlSincronizandoAgora[loja]){ toast('Já está atualizando.'); return; }
@@ -13225,7 +13220,6 @@ function perfTabela(ls,tipo){
   const tit={frasco:'🧴 Frasco grande',decant:'💧 Decant',kit:'📦 Kits'}[tipo];
   const vis=(perfSoFaltantes?ls.filter(l=>l.repor>0):ls).slice().sort(perfOrdenar);
   const totFr=ls.reduce((s,l)=>s+(tipo==='kit'?0:l.frascos),0);
-  const opt=l=>`<select class="qty-acao" style="width:auto" data-perftipo="${esc(l.p.id)}" title="Corrija aqui se o Doca classificou errado">${Object.entries(PERF_TIPOS).map(([k,n])=>`<option value="${k}" ${k===l.tipo?'selected':''}>${n}</option>`).join('')}</select>`;
   const detFull=l=>`Aptas: ${fmtInt(l.fi?l.fi.aptas:0)} · Em transferência: ${fmtInt(l.fi?l.fi.transf:0)} · Em processamento: ${fmtInt(l.full-(l.fi?(l.fi.aptas||0)+(l.fi.transf||0):0))}`;
   const detFora=l=>{ const b=produtoEfetivo(l.p); return `${b.id!==l.p.id?`Estoque do SKU ${b.sku} (${b.loja}) · `:''}Galpão: ${fmtInt(totalNoGalpao(b))} · A coletar: ${fmtInt(b.qtd.coletar)} · A comprar (já pedido): ${fmtInt(b.qtd.comprar)}`; };
   return `<div class="card" style="margin-bottom:14px">
@@ -13234,25 +13228,20 @@ function perfTabela(ls,tipo){
     ${tipo==='kit'?'<p class="hint" style="margin:6px 0 0">O que falta de kit já está somado nos perfumes que compõem cada um.</p>':''}
     ${!vis.length?`<p class="empty-inline">${ls.length?'Tudo coberto. 🎉':'Nenhum SKU deste tipo nesta loja.'}</p>`:`
     <div class="table-wrap" style="margin-top:10px"><table class="tbl-produtos"><thead><tr>
-      <th>SKU</th>${tipo!=='kit'?`<th class="num">${dec?'Frascos 100 ml':'Frascos'}</th><th></th>`:''}
+      <th>SKU</th>${tipo!=='kit'?`<th class="num">${dec?'Frascos 100 ml':'Frascos'}</th>`:''}
       <th class="num" title="Quanto falta no Full pra cobrir o prazo + a cobertura">Repor (un.)</th>
       <th class="num">7 / 15 / 30 dias</th><th class="num">Média/dia</th><th class="num">No Full</th><th class="num">Dura</th>
-      ${tipo!=='kit'?'<th class="num" title="Galpão + a coletar + já pedido em Comprar">Fora do Full</th>':''}
-      ${dec?'<th class="num" title="Quanto sobrou nos frascos já abertos deste perfume">Sobra aberta (ml)</th><th class="num">ml/decant</th>':''}
-      <th>Tipo</th></tr></thead><tbody>
+      ${dec?'<th class="num" title="Quanto sobrou nos frascos já abertos deste perfume">Sobra aberta (ml)</th><th class="num">ml/decant</th>':''}</tr></thead><tbody>
       ${vis.map(l=>{ const b=produtoEfetivo(l.p); return `<tr>
         <td class="mono" title="${esc(l.p.mlTitulo||l.p.codigo||'')}">${esc(l.p.sku)}${medalhaProduto(l.p)}${l.p.mlStatus==='paused'?' <span class="badge">pausado</span>':''}${l.conferir?' <span class="tag-zero">conferir tipo</span>':''}${l.semComponente?' <span class="tag-zero" title="Cadastre os perfumes do kit em Produtos → Kit pra eles entrarem na compra">sem componentes</span>':''}</td>
-        ${tipo!=='kit'?`<td class="num">${l.frascos>0?`<b style="color:var(--gold);font-size:15px">${fmtInt(l.frascos)}</b>${dec?`<div class="hint" style="margin:0">pra ${fmtInt(l.comprar)} decants</div>`:''}`:'<span class="muted">—</span>'}</td>
-        <td>${l.comprar>0?`<button class="btn sm acc" data-perfcomprar="${esc(l.p.id)}" title="Criar pedido em Comprar">→ Comprar</button>`:''}</td>`:''}
+        ${tipo!=='kit'?`<td class="num" title="${esc('Já descontado — '+detFora(l))}">${l.frascos>0?`<b style="color:var(--gold);font-size:15px">${fmtInt(l.frascos)}</b>${dec?`<div class="hint" style="margin:0">pra ${fmtInt(l.comprar)} decants</div>`:''}`:'<span class="muted">—</span>'}</td>`:''}
         <td class="num"${l.doKit?` title="${fmtInt(l.proprio)} do anúncio + ${fmtInt(l.doKit)} pra kits"`:''}>${fmtInt(l.repor)}${l.doKit?' <small class="muted">c/ kit</small>':''}</td>
         <td class="num">${l.fi?`${fmtInt(l.fi.v7)} / ${fmtInt(l.fi.v15)} / ${fmtInt(l.fi.v30)}`:'<span class="muted">—</span>'}</td>
         <td class="num">${l.media>0?l.media.toFixed(2).replace('.',','):'<span class="muted">—</span>'}</td>
         <td class="num" title="${esc(detFull(l))}">${fmtInt(l.full)}</td>
         <td class="num">${l.dias==null?'<span class="muted">—</span>':`<span class="${l.dias<perfCfg().prazo?'pend':''}">${fmtInt(Math.floor(l.dias))} d</span>`}</td>
-        ${tipo!=='kit'?`<td class="num" title="${esc(detFora(l))}">${fmtInt(l.fora)}</td>`:''}
         ${dec?`<td class="num"><input type="number" min="0" step="1" class="qty-acao" style="width:70px;text-align:right" data-perfsobra="${esc(b.id)}" value="${b.perfMlAberto>0?b.perfMlAberto:''}" placeholder="0" aria-label="Sobra aberta em ml de ${esc(l.p.sku)}"></td>
-        <td class="num"><input type="number" min="1" max="30" step="1" class="qty-acao" style="width:58px;text-align:right" data-perfml="${esc(l.p.id)}" value="${l.ml}" aria-label="ml por decant de ${esc(l.p.sku)}"></td>`:''}
-        <td>${opt(l)}</td></tr>`; }).join('')}
+        <td class="num"><input type="number" min="1" max="30" step="1" class="qty-acao" style="width:58px;text-align:right" data-perfml="${esc(l.p.id)}" value="${l.ml}" aria-label="ml por decant de ${esc(l.p.sku)}"></td>`:''}</tr>`; }).join('')}
     </tbody></table></div>`}
   </div>`;
 }
@@ -13266,7 +13255,8 @@ function renderPerfumes(){
   const frVenda=frascos(ls.filter(x=>x.tipo==='frasco')), frDec=frascos(ls.filter(x=>x.tipo==='decant'));
   const valor=ls.reduce((s,x)=>s+(x.valor||0),0), semCusto=ls.filter(x=>x.semCusto).length;
   const urg=ls.filter(x=>x.media>0&&x.dias<c.prazo).length;
-  const candidatos=ehLista?[]:state.produtos.filter(p=>p.loja===perfSub&&!p.mlAusente&&p.mlStatus!=='closed'&&!p.repoPausada&&!ls.some(x=>x.p.id===p.id)).sort((a,b)=>String(a.sku).localeCompare(String(b.sku)));
+  const marcas=Object.keys(PERF_MARCAS).filter(k=>k!=='outra'||ls.some(x=>x.tipo!=='kit'&&perfMarca(x.p)===k));
+  const candidatos=ehLista?[]:state.produtos.filter(p=>p.loja===perfSub&&!p.mlAusente&&p.mlStatus!=='closed'&&!p.repoPausada).sort((a,b)=>String(a.sku).localeCompare(String(b.sku)));
   el.innerHTML=`
     <h1 class="page-title">Reposição de Perfumes</h1>
     <div class="subnav" id="subPerf">
@@ -13290,25 +13280,28 @@ function renderPerfumes(){
     ${ehLista?`
       <div class="card"><div class="estmin-head"><h3 style="margin:0">Todas as lojas</h3>${compra.length?'<button class="btn sm gold" id="btnPerfCopiar">📋 Copiar lista</button>':''}</div>
       <p class="hint" style="margin:6px 0 0">Junta o frasco grande e o decant quando o SKU tem o mesmo nome. Cada loja é arredondada pra frasco inteiro.</p>
-      ${compra.length?`<div class="table-wrap" style="margin-top:10px"><table class="tbl-produtos"><thead><tr><th>Perfume</th><th class="num">Total de frascos</th><th class="num">Pra vender</th><th class="num">Pra decant</th><th>Por loja</th><th>Fornecedor</th></tr></thead><tbody>
-        ${compra.map(x=>`<tr><td class="mono">${esc(x.nome)}</td><td class="num"><b style="color:var(--gold);font-size:15px">${fmtInt(x.venda+x.decant)}</b></td><td class="num">${x.venda||'<span class="muted">—</span>'}</td><td class="num">${x.decant||'<span class="muted">—</span>'}</td><td>${Object.entries(x.lojas).map(([l,q])=>`${esc(l)}: ${fmtInt(q)}`).join(' · ')}</td><td>${esc([...x.fornecedores].join(', '))||'<span class="muted">—</span>'}</td></tr>`).join('')}
-      </tbody></table></div>`:'<p class="empty-inline">Nada pra comprar agora. 🎉</p>'}</div>`
+      ${compra.length?marcas.filter(k=>compra.some(x=>x.marca===k)).map(k=>{ const cm=compra.filter(x=>x.marca===k); return `<h3 style="margin:18px 0 0;color:var(--gold)">${PERF_MARCAS[k]} · ${fmtInt(cm.reduce((s,x)=>s+x.venda+x.decant,0))} frasco(s)</h3><div class="table-wrap" style="margin-top:10px"><table class="tbl-produtos"><thead><tr><th>Perfume</th><th class="num">Total de frascos</th><th class="num">Pra vender</th><th class="num">Pra decant</th><th>Por loja</th><th>Fornecedor</th></tr></thead><tbody>
+        ${cm.map(x=>`<tr><td class="mono">${esc(x.nome)}</td><td class="num"><b style="color:var(--gold);font-size:15px">${fmtInt(x.venda+x.decant)}</b></td><td class="num">${x.venda||'<span class="muted">—</span>'}</td><td class="num">${x.decant||'<span class="muted">—</span>'}</td><td>${Object.entries(x.lojas).map(([l,q])=>`${esc(l)}: ${fmtInt(q)}`).join(' · ')}</td><td>${esc([...x.fornecedores].join(', '))||'<span class="muted">—</span>'}</td></tr>`).join('')}
+      </tbody></table></div>`; }).join(''):'<p class="empty-inline">Nada pra comprar agora. 🎉</p>'}</div>`
     :`
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
         <button class="btn" id="btnPerfSync" ${mlSincronizandoAgora[perfSub]?'disabled':''}>${mlSincronizandoAgora[perfSub]?'⏳ Atualizando…':'↻ Atualizar vendas e estoque'}</button>
-        ${compra.length?'<button class="btn" id="btnPerfCopiar">📋 Copiar lista</button><button class="btn acc" id="btnPerfTudo">→ Mandar tudo pro Comprar</button>':''}
+        ${compra.length?'<button class="btn" id="btnPerfCopiar">📋 Copiar lista</button>':''}
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="chkPerfFalt" ${perfSoFaltantes?'checked':''}> Só quem precisa repor</label>
         <span class="muted" style="font-size:12.5px">Dados: ${esc(fLidoTxt(state.full.lidoEm[perfSub]||0))}</span>
       </div>
       ${mlUltimoErroAuto[perfSub]?`<div class="aviso risco"><span>⚠</span><span>A última atualização falhou: ${esc(mlUltimoErroAuto[perfSub])}. Os números abaixo são da leitura anterior.</span></div>`:''}
-      ${perfTabela(ls.filter(x=>x.tipo==='frasco'),'frasco')}
-      ${perfTabela(ls.filter(x=>x.tipo==='decant'),'decant')}
+      ${marcas.map(k=>{ const m=ls.filter(x=>perfMarca(x.p)===k&&x.tipo!=='kit'); return `
+        <div class="estmin-head" style="margin:22px 0 10px;padding-bottom:8px;border-bottom:2px solid var(--gold)"><h2 style="margin:0;font-size:19px">${PERF_MARCAS[k]}</h2><b style="color:var(--gold)">${fmtInt(frascos(m))} frasco(s) a comprar</b></div>
+        ${k==='outra'?'<p class="hint" style="margin:0 0 10px">Não reconheci a marca destes. Acerte em "Corrigir ou incluir SKU", no fim da página.</p>':''}
+        ${['frasco','decant'].filter(t=>m.some(x=>x.tipo===t)).map(t=>perfTabela(m.filter(x=>x.tipo===t),t)).join('')||'<p class="empty-inline">Nenhum SKU desta marca nesta loja.</p>'}`; }).join('')}
       ${ls.some(x=>x.tipo==='kit')?perfTabela(ls.filter(x=>x.tipo==='kit'),'kit'):''}
-      ${candidatos.length?`<details class="card"><summary>Faltou algum perfume? Incluir SKU</summary>
+      ${candidatos.length?`<details class="card" id="perfCorrigir" ${perfCorrigirAberto?'open':''}><summary>Corrigir ou incluir SKU</summary>
         <div class="envio-full-row" style="margin-top:12px">
-          <select class="qty-acao" style="width:auto;max-width:100%" id="perfAddSku"><option value="">Escolha o SKU...</option>${candidatos.map(p=>`<option value="${esc(p.id)}">${esc(p.sku)}</option>`).join('')}</select>
-          <select class="qty-acao" style="width:auto" id="perfAddTipo"><option value="frasco">Frasco grande</option><option value="decant">Decant</option><option value="kit">Kit</option></select>
-          <button class="btn sm acc" id="btnPerfAdd">Incluir</button>
+          <select class="qty-acao" style="width:auto;max-width:100%" id="perfAddSku" aria-label="SKU"><option value="">Escolha o SKU...</option>${candidatos.map(p=>`<option value="${esc(p.id)}">${esc(p.sku)}</option>`).join('')}</select>
+          <select class="qty-acao" style="width:auto" id="perfAddTipo" aria-label="Tipo">${Object.entries(PERF_TIPOS).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select>
+          <select class="qty-acao" style="width:auto" id="perfAddMarca" aria-label="Marca">${Object.entries(PERF_MARCAS).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select>
+          <button class="btn sm acc" id="btnPerfAdd">Salvar</button>
         </div></details>`:''}`}`;
   el.querySelectorAll('[data-perfsub]').forEach(b=>b.onclick=()=>{ perfSub=b.dataset.perfsub; renderPerfumes(); });
   el.querySelectorAll('[data-perfcfg]').forEach(i=>i.onchange=()=>{
@@ -13317,15 +13310,19 @@ function renderPerfumes(){
     state.full.cfg.perf[k]=v; persist();
   });
   const editar=(id,campo,v)=>{ const p=prodById(id); if(!p) return; snapshot('reposição de perfumes ('+p.sku+')'); p[campo]=v; p.atualizadoEm=Date.now(); persist(); };
-  el.querySelectorAll('[data-perftipo]').forEach(s=>s.onchange=()=>{ const v=s.value; s.blur(); editar(s.dataset.perftipo,'perfTipo',v); });
   el.querySelectorAll('[data-perfsobra]').forEach(i=>i.onchange=()=>editar(i.dataset.perfsobra,'perfMlAberto',Math.max(0,Math.round(Number(i.value)||0))));
   el.querySelectorAll('[data-perfml]').forEach(i=>i.onchange=()=>{ const v=Math.round(Number(i.value)||0); editar(i.dataset.perfml,'perfMlDecant',v>=1&&v<=30?v:null); });
-  el.querySelectorAll('[data-perfcomprar]').forEach(b=>b.onclick=()=>perfMandarComprar(ls.filter(x=>x.p.id===b.dataset.perfcomprar)));
   const on=(id,fn)=>{ const b=document.getElementById(id); if(b) b.onclick=fn; };
   on('btnPerfSync',()=>perfAtualizarLoja(perfSub));
-  on('btnPerfTudo',()=>perfMandarComprar(ls));
   on('btnPerfCopiar',()=>copiarTexto(perfTextoLista(compra,'Compra de perfumes'+(ehLista?'':' · '+perfSub)),'Lista copiada.'));
-  on('btnPerfAdd',()=>{ const id=document.getElementById('perfAddSku').value; if(!id){ toast('Escolha o SKU.'); return; } editar(id,'perfTipo',document.getElementById('perfAddTipo').value); });
+  const det=document.getElementById('perfCorrigir'); if(det) det.ontoggle=()=>{ perfCorrigirAberto=det.open; };
+  const selSku=document.getElementById('perfAddSku');
+  if(selSku) selSku.onchange=()=>{ const p=prodById(selSku.value); if(!p) return; const l=ls.find(x=>x.p.id===p.id);
+    document.getElementById('perfAddTipo').value=l?l.tipo:'nao'; document.getElementById('perfAddMarca').value=perfMarca(p); };
+  on('btnPerfAdd',()=>{ const p=prodById(selSku.value); if(!p){ toast('Escolha o SKU.'); return; }
+    snapshot('reposição de perfumes ('+p.sku+')');
+    p.perfTipo=document.getElementById('perfAddTipo').value; p.perfMarca=document.getElementById('perfAddMarca').value;
+    p.atualizadoEm=Date.now(); persist(); toast('✓ '+p.sku+' salvo.'); });
   const chk=document.getElementById('chkPerfFalt'); if(chk) chk.onchange=()=>{ perfSoFaltantes=chk.checked; renderPerfumes(); };
 }
 /* ---------- render ---------- */
