@@ -298,7 +298,7 @@ app.get('/debug/concorrencia/vendedores', async (req, res) => {
     const datas = {};
     for (let i = 0; i < ids.length; i += 20) {
       const lote = ids.slice(i, i + 20);
-      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote.join(',')}&attributes=id,seller_id,date_created,start_time,price,permalink,status`, hdr);
+      const r = await fetchItensMl(lote.join(','), 'id,seller_id,date_created,start_time,price,permalink,status', hdr);
       const j = await r.json();
       if (Array.isArray(j)) j.forEach(e => { if (e && e.body) datas[e.body.id] = e.body; });
     }
@@ -1800,7 +1800,7 @@ app.get('/ml/ranking-categoria', exigirLogin, async (req, res) => {
     for (let i = 0; i < ids0.length; i += 20) {
       const lote = ids0.slice(i, i + 20).join(',');
       try {
-        const rr = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,tags,listing_type_id,status,shipping,catalog_listing,catalog_product_id,user_product_id,seller_id,price`, { headers: cab });
+        const rr = await fetchItensMl(lote, 'id,tags,listing_type_id,status,shipping,catalog_listing,catalog_product_id,user_product_id,seller_id,price', { headers: cab });
         const jj = await rr.json();
         (Array.isArray(jj) ? jj : []).forEach(w => {
           const b = w && w.body; if (!b || !b.id) return;
@@ -1962,7 +1962,7 @@ app.get('/ml/raio-x', exigirLogin, async (req, res) => {
     for (let i = 0; i < ids.length; i += 20) {
       const lote = ids.slice(i, i + 20).join(',');
       try {
-        const rr = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,tags,health,listing_type_id,status,shipping,sold_quantity,available_quantity`, { headers: cab });
+        const rr = await fetchItensMl(lote, 'id,tags,health,listing_type_id,status,shipping,sold_quantity,available_quantity', { headers: cab });
         const jj = await rr.json();
         (Array.isArray(jj) ? jj : []).forEach(w => {
           const b = w && w.body; if (!b) return;
@@ -3286,6 +3286,56 @@ function extrairSku(it) {
   if (a) return a.value_name || (a.values && a.values[0] && a.values[0].name) || '';
   return '';
 }
+/* NOVO 07/12: o Mercado Livre descontinuou GET /items?ids= (prazo 25/10/2026) e passou a responder 403
+   "ResourceDeprecated" de forma intermitente - foi isso que deixou a TorvShop sem sincronizar desde 05/12
+   (erro real do /sync: "Falha ao buscar detalhes dos itens: Resource deprecated"). Substituto oficial:
+   GET /items/bulk?ids= (ate' 20 por chamada), com "status_code" no lugar de "code" e prefixo "body." em
+   cada campo de attributes. https://developers.mercadolivre.com.br/itens-e-buscas
+   Todos os lugares que usavam a consulta antiga passam por aqui. A resposta volta no formato ANTIGO
+   ({code, body}), entao quem chama nao muda. O que o bulk nao devolver e' lido 1 a 1 em /items/{id}. */
+async function fetchItensMl(ids, attributes, opts) {
+  const lista = (Array.isArray(ids) ? ids : String(ids || '').split(',')).map(s => String(s).trim()).filter(Boolean);
+  const campos = attributes ? attributes.split(',') : null;
+  const passageiro = s => s === 429 || s >= 500;
+  const pedir = async (url) => {
+    let status = 0, j = null;
+    for (let t = 0; t < 3; t++) {
+      try {
+        const r = await fetch(url, opts);
+        status = r.status; j = await r.json().catch(() => null);
+        if (!passageiro(status)) break;
+      } catch (e) { status = 0; j = { message: e.message }; }
+      await sleep(600 * (t + 1));
+    }
+    return { status, j };
+  };
+  const achados = new Map();
+  const qs = campos ? '&attributes=status_code,' + campos.map(c => 'body.' + c).join(',') : '';
+  const b = await pedir(`https://api.mercadolibre.com/items/bulk?ids=${lista.join(',')}${qs}`);
+  if (Array.isArray(b.j)) {
+    for (const e of b.j) {
+      if (!e) continue;
+      const cod = e.status_code ?? e.code ?? (e.body && e.body.id ? 200 : null);
+      const id = (e.body && e.body.id) || e.id;
+      if (id && cod === 200 && e.body) achados.set(String(id), { code: 200, body: e.body });
+      else if (id && cod === 404) achados.set(String(id), { code: 404, body: e.body || null });
+    }
+  } else if (b.status === 401) {
+    return { ok: false, status: 401, json: async () => b.j }; // token invalido: nao adianta tentar 1 a 1
+  }
+  const faltam = lista.filter(id => !achados.has(id));
+  if (faltam.length) console.warn(`[itens-ml] bulk status ${b.status}: ${faltam.length}/${lista.length} lidos 1 a 1${Array.isArray(b.j) ? '' : ' - ' + JSON.stringify(b.j).slice(0, 200)}`);
+  let ultimo = b;
+  for (const id of faltam) {
+    const u = await pedir(`https://api.mercadolibre.com/items/${id}${campos ? '?attributes=' + campos.join(',') : ''}`);
+    if (u.status === 200 && u.j && u.j.id) achados.set(id, { code: 200, body: u.j });
+    else { achados.set(id, { code: u.status || 500, body: u.j }); ultimo = u; }
+    await sleep(60);
+  }
+  const saida = lista.map(id => achados.get(id));
+  if (lista.length && !saida.some(e => e.code === 200 || e.code === 404)) return { ok: false, status: ultimo.status || 502, json: async () => ultimo.j };
+  return { ok: true, status: 200, json: async () => saida };
+}
 async function buscarItensDoVendedor(loja, accessToken, mlUserId) {
   const ids = [];
   let offset = 0;
@@ -3302,13 +3352,16 @@ async function buscarItensDoVendedor(loja, accessToken, mlUserId) {
   const detalhes = [];
   for (let i = 0; i < ids.length; i += 20) {
     const lote = ids.slice(i, i + 20).join(',');
-    const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}`, {
+    const r = await fetchItensMl(lote, null, {
       headers: { Authorization: `Bearer ${accessToken}` }
     });
     const j = await r.json();
     if (!r.ok) throw new Error('Falha ao buscar detalhes dos itens: ' + JSON.stringify(j));
     j.forEach(entry => { if (entry.code === 200) detalhes.push(entry.body); });
   }
+  /* 07/12: o /sync marca como "closed" quem nao veio. Usa a lista de ids do vendedor (nao so' os que deu
+     pra ler), senao uma falha passageira em 1 anuncio encerraria ele no Doca por engano. */
+  detalhes.idsListados = ids;
   return detalhes;
 }
 /* consulta se o anuncio catalogado esta perdendo ou empatando com outro vendedor na mesma
@@ -4855,7 +4908,7 @@ async function buscarResumoFinanceiro(loja, de, ate, onProgress) {
     const idsParaPeso = [...itensVendidos.keys()];
     for (let i = 0; i < idsParaPeso.length; i += 20) {
       const lote = idsParaPeso.slice(i, i + 20).join(',');
-      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,attributes`, { headers: { Authorization: `Bearer ${accessToken}` } });
+      const r = await fetchItensMl(lote, 'id,attributes', { headers: { Authorization: `Bearer ${accessToken}` } });
       const j2 = await r.json();
       (j2 || []).forEach(entry => {
         if (entry.code !== 200) return;
@@ -4881,7 +4934,7 @@ async function buscarResumoFinanceiro(loja, de, ate, onProgress) {
       const dadosItem = new Map();
       for (let i = 0; i < idsSemSaleFee.length; i += 20) {
         const lote = idsSemSaleFee.slice(i, i + 20).join(',');
-        const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,price,category_id,listing_type_id,site_id`, { headers: { Authorization: `Bearer ${accessToken}` } });
+        const r = await fetchItensMl(lote, 'id,price,category_id,listing_type_id,site_id', { headers: { Authorization: `Bearer ${accessToken}` } });
         const j2 = await r.json();
         (j2 || []).forEach(entry => { if (entry.code === 200) dadosItem.set(entry.body.id, entry.body); });
       }
@@ -5010,7 +5063,7 @@ async function buscarResumoFinanceiro(loja, de, ate, onProgress) {
     const titulos = {};
     for (let i = 0; i < idsUnicos.length; i += 20) {
       const lote = idsUnicos.slice(i, i + 20).join(',');
-      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,title`, { headers: { Authorization: `Bearer ${accessToken}` } });
+      const r = await fetchItensMl(lote, 'id,title', { headers: { Authorization: `Bearer ${accessToken}` } });
       const j2 = await r.json();
       (j2 || []).forEach(entry => { if (entry.code === 200) titulos[entry.body.id] = entry.body.title; });
     }
@@ -5140,7 +5193,7 @@ app.get('/perguntas', async (req, res) => {
     const itens = {};
     for (let i = 0; i < itemIds.length; i += 20) {
       const lote = itemIds.slice(i, i + 20).join(',');
-      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,title,thumbnail,permalink`, {
+      const r = await fetchItensMl(lote, 'id,title,thumbnail,permalink', {
         headers: { Authorization: `Bearer ${accessToken}` }
       });
       const j = await r.json();
@@ -5667,7 +5720,7 @@ const loja = req.query.loja || req.body?.loja;
        sincronizacao trouxe pelo menos 1 item - se vier vazia (ex: falha passageira da API do
        ML), nao mexe em nada, pra nao fechar a loja inteira por engano numa falha transitoria. */
     if (itens.length > 0) {
-      const idsAtuais = itens.map(it => it.id);
+      const idsAtuais = itens.idsListados || itens.map(it => it.id);
       await pool.query(
         `update ml_produtos set status = 'closed', atualizado_em = now()
          where loja = $1 and status <> 'closed' and not (ml_item_id = any($2::text[]))`,
