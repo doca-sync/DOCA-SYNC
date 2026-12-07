@@ -99,6 +99,16 @@ pool.query(`create table if not exists auditoria_resultados (
   criado_em timestamptz not null default now(),
   unique (loja, de, ate)
 )`).catch(e => console.error('Falha ao garantir tabela "auditoria_resultados":', e.message));
+/* NOVO 07/12 (aba Perfumes - Felipe: perfume novo com so' 3 unidades projeta pouco pela media
+   ponderada): venda DIA A DIA dos ultimos 30 dias + data de criacao de cada anuncio, pra aba calcular
+   o ritmo so' nos dias em que o perfume estava a' venda. 1 linha por loja, gravada no /sync a partir
+   dos MESMOS pedidos que ele ja' busca (nenhuma chamada a mais ao Mercado Livre). Fica numa tabela
+   separada e sempre dentro de try/catch: se falhar, o /sync e o /data seguem como antes. */
+pool.query(`create table if not exists doca_vendas_dia (
+  loja text primary key,
+  dados jsonb not null,
+  atualizado_em timestamptz not null default now()
+)`).catch(e => console.error('Falha ao garantir tabela "doca_vendas_dia":', e.message));
 const app = express();
 app.use(express.json({ limit: '10mb' })); // o estado inteiro do Doca (produtos, envios, historico) pode passar de 100kb (limite padrao)
 const allowedOrigins = ALLOWED_ORIGIN.split(',').map(s => s.trim()).filter(Boolean);
@@ -3530,8 +3540,11 @@ function processarVendas(pedidos, { itemIdFiltro } = {}) {
       if (itemIdFiltro && itemId !== itemIdFiltro) continue;
       const qtd = oi.quantity || 0;
       if (contado) {
-        if (!porItem.has(itemId)) porItem.set(itemId, { v7: 0, v15: 0, v30: 0 });
+        if (!porItem.has(itemId)) porItem.set(itemId, { v7: 0, v15: 0, v30: 0, dias: {} });
         const acc = porItem.get(itemId);
+        /* dia civil da venda: "fim" e' a meia-noite de hoje em Brasilia, entao basta contar blocos de 24h pra tras */
+        const diaVenda = new Date(fim - Math.ceil((fim - dataUsada) / 864e5) * 864e5).toISOString().slice(0, 10);
+        acc.dias[diaVenda] = (acc.dias[diaVenda] || 0) + qtd;
         if (dataUsada >= inicio30 && dataUsada < fim) acc.v30 += qtd;
         if (dataUsada >= inicio15 && dataUsada < fim) acc.v15 += qtd;
         if (dataUsada >= inicio7 && dataUsada < fim) acc.v7 += qtd;
@@ -5540,6 +5553,18 @@ const loja = req.query.loja || req.body?.loja;
     let mapaVendas = new Map();
     try {
       mapaVendas = await buscarVendasPorItem(accessToken, conta.ml_user_id);
+      /* venda por dia pra aba Perfumes - ver doca_vendas_dia. So' grava se a busca de vendas deu certo. */
+      try {
+        const porDia = {};
+        for (const it of itens) porDia[it.id] = { d: (mapaVendas.get(it.id) || {}).dias || {}, c: it.date_created ? diaBR(it.date_created) : null };
+        await pool.query(
+          `insert into doca_vendas_dia (loja, dados, atualizado_em) values ($1, $2, now())
+           on conflict (loja) do update set dados = excluded.dados, atualizado_em = now()`,
+          [loja, JSON.stringify(porDia)]
+        );
+      } catch (e) {
+        console.error('Falha ao gravar vendas por dia (seguindo sem essa info):', e.message);
+      }
     } catch (e) {
       console.error('Falha ao buscar vendas (seguindo sem essa info):', e.message);
     }
@@ -5677,6 +5702,16 @@ app.get('/data', async (req, res) => {
       'select ml_item_id, sku, titulo, quantidade_disponivel, preco, status, catalog_listing, concorrencia_status, concorrencia_preco, perguntas_sem_resposta, vendas_7d, vendas_15d, vendas_30d, visitas_7d, visitas_30d, transferencia_full, recebimentos_full, original_price, atualizado_em from ml_produtos where loja = $1 order by titulo',
       [loja]
     );
+    try {
+      const vd = await pool.query('select dados from doca_vendas_dia where loja = $1', [loja]);
+      const dados = vd.rows[0] && vd.rows[0].dados;
+      if (dados) produtos.rows.forEach(p => {
+        const x = dados[p.ml_item_id];
+        if (x) { p.vendas_dia = x.d; p.criado_ml = x.c; }
+      });
+    } catch (e) {
+      console.error('Falha ao ler vendas por dia (seguindo sem essa info):', e.message);
+    }
     res.json({
       ok: true,
       loja,

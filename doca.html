@@ -488,7 +488,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v502</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v503</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -13264,6 +13264,17 @@ async function perfAtualizarLoja(loja){
   catch(e){ mlUltimoErroAuto[loja]=e.message; toast('⚠ Não consegui atualizar: '+e.message); }
   finally{ perfSincronizando=false; mlSincronizandoAgora[loja]=false; renderPerfumes(); }
 }
+/* quando o Mercado Livre foi lido DE VERDADE pra esta loja (mlAtualizadoEm vem do servidor). Aviso
+   pedido depois de 07/12: a TorvShop estava parada em 05/12 e a aba mostrava 0 venda de um perfume
+   que tinha vendido 4, sem nenhum sinal de que o dado era velho. */
+function perfUltimaLeitura(loja){
+  return state.produtos.reduce((m,p)=>{ const t=p.loja===loja&&p.mlAtualizadoEm?Date.parse(p.mlAtualizadoEm):NaN; return t>m?t:m; },0);
+}
+function perfAvisoVelho(loja){
+  const t=perfUltimaLeitura(loja);
+  if(!state.produtos.some(p=>p.loja===loja&&p.mlItemId)||Date.now()-t<6*36e5) return '';
+  return `<div class="aviso risco"><span>⚠</span><span><b>${esc(loja)} está desatualizada.</b> Última leitura do Mercado Livre: ${esc(t?fLidoTxt(t):'nunca')}. Venda e estoque depois disso não estão na conta — atualize antes de comprar.</span></div>`;
+}
 function perfTabela(ls,tipo){
   const dec=tipo==='decant';
   const tit={mike:'🤝 MIKE',frasco:'🧴 Frasco grande',decant:'💧 Decant',kit:'📦 Kits'}[tipo];
@@ -13325,7 +13336,7 @@ function renderPerfumes(){
       <div class="card mini"><span class="rot">Custo estimado</span><b>${fmtMoney(valor)}</b><small>${semCusto?`⚠ ${semCusto} SKU(s) sem custo, fora da soma`:'pelo custo cadastrado em Produtos'}</small></div>
       <div class="card mini ${urg?'alerta':''}"><span class="rot">Acaba antes de chegar</span><b>${fmtInt(urg)}</b><small>SKU(s) com menos de ${fmtInt(c.prazo)} dias no Full</small></div>
     </div>
-    ${ehLista?`
+    ${ehLista?`${STORES.map(perfAvisoVelho).join('')}
       <div class="card"><div class="estmin-head"><h3 style="margin:0">Todas as lojas</h3>${compra.length?'<button class="btn sm gold" id="btnPerfCopiar">📋 Copiar lista</button>':''}</div>
       <p class="hint" style="margin:6px 0 0">Junta o frasco grande e o decant quando o SKU tem o mesmo nome. Cada loja é arredondada pra frasco inteiro.</p>
       ${compra.length?marcas.filter(k=>compra.some(x=>x.marca===k)).map(k=>{ const cm=compra.filter(x=>x.marca===k); return `<h3 style="margin:18px 0 0;color:var(--gold)">${PERF_MARCAS[k]} · ${fmtInt(cm.reduce((s,x)=>s+x.venda+x.decant,0))} frasco(s)</h3><div class="table-wrap" style="margin-top:10px"><table class="tbl-produtos"><thead><tr><th>Perfume</th><th class="num">Total de frascos</th><th class="num">Pra vender</th><th class="num">Pra decant</th><th>Por loja</th><th>Fornecedor</th></tr></thead><tbody>
@@ -13336,8 +13347,9 @@ function renderPerfumes(){
         <button class="btn" id="btnPerfSync" ${mlSincronizandoAgora[perfSub]?'disabled':''}>${mlSincronizandoAgora[perfSub]?'⏳ Atualizando…':'↻ Atualizar vendas e estoque'}</button>
         ${compra.length?'<button class="btn" id="btnPerfCopiar">📋 Copiar lista</button>':''}
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="chkPerfFalt" ${perfSoFaltantes?'checked':''}> Só quem precisa repor</label>
-        <span class="muted" style="font-size:12.5px">Dados: ${esc(fLidoTxt(state.full.lidoEm[perfSub]||0))}</span>
+        <span class="muted" style="font-size:12.5px">Dados: ${esc(fLidoTxt(perfUltimaLeitura(perfSub)))}</span>
       </div>
+      ${perfAvisoVelho(perfSub)}
       ${mlUltimoErroAuto[perfSub]?`<div class="aviso risco"><span>⚠</span><span>A última atualização falhou: ${esc(mlUltimoErroAuto[perfSub])}. Os números abaixo são da leitura anterior.</span></div>`:''}
       ${ls.some(x=>x.fi&&x.fi.v30>0&&!x.p.mlVendasDia)?'<div class="aviso atencao"><span>ℹ</span><span>Ainda sem a venda dia a dia de alguns perfumes desta loja: esses estão só pela média ponderada. Clique em <b>Atualizar vendas e estoque</b>. Se o aviso continuar, falta publicar o server.js novo.</span></div>':''}
       ${marcas.map(k=>{ const m=ls.filter(x=>perfMarca(x.p)===k&&x.tipo!=='kit'); return `
