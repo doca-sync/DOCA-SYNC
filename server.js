@@ -5520,6 +5520,7 @@ async function enviarWhatsapp(mensagem) {
    devolve esse detalhe por número (usada pelo /debug/whatsapp/testar); o enviarWhatsapp() comum
    (usado nos alertas de verdade) so' usa o resumo, pra nao poluir o log em produção. */
 async function enviarWhatsappDetalhado(mensagem, destinatarios) {
+  mensagem = String(mensagem).replace(/TorvShop/g, 'House of Decants'); // 08/12: nome novo; por dentro a chave da loja continua TorvShop
   return Promise.all(destinatarios.map(async ({ telefone, apikey }) => {
     try {
       const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(telefone)}&text=${encodeURIComponent(mensagem)}&apikey=${encodeURIComponent(apikey)}`;
@@ -6020,6 +6021,47 @@ async function criarCampanhaDoDoca(accessToken, produtosAlvo, inicioStr, fimStr,
     return null;
   }
 }
+/* NOVO 08/12 (Felipe: desconto automatico dos decants = (custo + frete) / 0,395). MESMA conta do doca.html
+   (calcularPromoDecant) - mudou la', mude aqui. O doca.html marca p.promoAuto e p.custoPromo; aqui so'
+   entram os dois dados que o servidor conhece melhor: o preco cheio e o frete real do anuncio. */
+const PROMO_DECANT_DIVISOR=0.395, PROMO_DESC_MIN=10, PROMO_DESC_MAX=70;
+const FRETE_ML_FAIXAS=[49,79,100,120,150,200,Infinity];
+const FRETE_ML_TABELA=[[300,[6.85,8.15,12.95,14.95,16.95,19.05,21.65]],[500,[6.95,8.25,13.85,16.15,18.15,20.45,23.25]],[1000,[7.15,8.45,14.45,16.85,19.05,21.35,24.45]]];
+function calcularPromoDecant(custo,precoCheio,peso,fator){
+  if(!(custo>0)||!(precoCheio>0)) return null;
+  const linha=(FRETE_ML_TABELA.find(l=>(peso||300)<=l[0])||FRETE_ML_TABELA[2])[1];
+  let alvo=0, frete=0, teto=Infinity;
+  for(let i=0;i<linha.length;i++){
+    frete=Math.round(linha[i]*(fator||1)*100)/100; teto=FRETE_ML_FAIXAS[i];
+    alvo=Math.max(19,Math.round((custo+frete)/PROMO_DECANT_DIVISOR*100)/100);
+    if(alvo<teto) break;
+  }
+  const final=d=>Math.round(precoCheio*(1-d/100)*100)/100;
+  let desconto=Math.round((1-alvo/precoCheio)*100);
+  if(desconto<PROMO_DESC_MIN) return {alvo,frete,desconto:null,motivo:'baixo'};
+  if(final(desconto)>=teto) desconto++; /* o arredondamento não pode pular pra faixa de frete mais cara */
+  if(desconto>PROMO_DESC_MAX) return {alvo,frete,desconto:PROMO_DESC_MAX,motivo:'limite'};
+  while(desconto>PROMO_DESC_MIN&&final(desconto)<19) desconto--;
+  return {alvo,frete,desconto};
+}
+/* confirma no ML o peso cobrado e o valor do frete do anuncio. A consulta responde pelo preco CHEIO; o
+   frete do preco com desconto sai da tabela pela faixa certa, corrigida pelo fator (real / tabela). */
+async function confirmarFreteDecant(accessToken, userId, p) {
+  try {
+    const r = await fetch(`https://api.mercadolibre.com/users/${userId}/shipping_options/free?item_id=${p.mlItemId}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!r.ok) return false;
+    const j = await r.json();
+    const c = j && j.coverage && j.coverage.all_country;
+    if (!c || !(c.list_cost > 0) || !(c.billable_weight > 0) || c.billable_weight > 1000 || !(p.mlPreco >= 19)) return false;
+    const linha = FRETE_ML_TABELA.find(l => c.billable_weight <= l[0])[1];
+    const tabela = linha[FRETE_ML_FAIXAS.findIndex(t => p.mlPreco < t)];
+    const fator = Math.round(c.list_cost / tabela * 1000) / 1000;
+    if (fator < 0.4 || fator > 1.5) return false; // resposta fora do esperado: fica com o ultimo valor confirmado
+    const mudou = p.envioPeso !== c.billable_weight || p.envioFator !== fator;
+    p.envioPeso = c.billable_weight; p.envioFator = fator;
+    return mudou;
+  } catch (e) { return false; }
+}
 async function rodarAutomacaoPromocoes(motivo, opts) {
   opts = opts || {};
   const forcar = !!opts.forcar; // NAO MEXE MAIS NO COMPORTAMENTO 18/09: antes pulava produto com campanha ja ativa a nao ser que forcar=true - agora toda rodada ja tenta todas as campanhas candidatas (ver comentario abaixo), entao "forcar" ficou sem efeito aqui. Mantido so' pra nao quebrar a chamada existente do botao "Rodar automacao agora" do doca.html.
@@ -6047,7 +6089,7 @@ async function rodarAutomacaoPromocoes(motivo, opts) {
     if (somenteLoja && loja !== somenteLoja) continue;
     const elegiveis = produtos.filter(p =>
       p.loja === loja && p.mlItemId && p.mlStatus === 'active' && !p.mlAusente &&
-      typeof p.mlPreco === 'number' && p.descontoPromocao > 0 &&
+      typeof p.mlPreco === 'number' && (p.descontoPromocao > 0 || p.promoAuto === true) &&
       Math.abs(p.mlPreco - 19) >= 0.005
     );
     if (!elegiveis.length) continue;
@@ -6058,6 +6100,8 @@ async function rodarAutomacaoPromocoes(motivo, opts) {
       console.error(`[promo-automatica] ${motivo} - falha ao pegar token de ${loja}:`, e.message);
       continue;
     }
+    let contaMl = null;
+    try { contaMl = await pegarConta(loja); } catch (e) { /* sem a conta, usa o ultimo frete confirmado */ }
     const entrados = [];
     const precisamCampanhaNova = [];
     const precisaRenovarAmanha = [];
@@ -6123,6 +6167,14 @@ async function rodarAutomacaoPromocoes(motivo, opts) {
         continue;
       }
       const precoBase = typeof p.mlPrecoBase === 'number' ? p.mlPrecoBase : p.mlPreco;
+      /* 08/12: decant no automatico - recalcula o desconto com o preco cheio e o frete de agora */
+      if (p.promoAuto === true && p.custoPromo > 0) {
+        if (contaMl && await confirmarFreteDecant(accessToken, contaMl.ml_user_id, p)) mudou = true;
+        const calc = calcularPromoDecant(p.custoPromo, precoBase, p.envioPeso || (/^kit/i.test(p.sku || '') ? 500 : 300), p.envioFator);
+        const novo = calc ? calc.desconto : null;
+        if (p.descontoPromocao !== novo) { p.descontoPromocao = novo; mudou = true; }
+      }
+      if (!(p.descontoPromocao > 0)) continue;
       /* CORRIGIDO 18/09 (Felipe: "porque os produtos novos não entrou em todas as campanhas
          possíveis só em uma?"): antes, assim que o produto entrava em QUALQUER campanha (ou já
          tinha 1 ativa), a rodada toda pulava ele (`continue` aqui embaixo) e o loop de candidatas

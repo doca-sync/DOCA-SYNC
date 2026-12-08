@@ -488,7 +488,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v507</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v510</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -561,6 +561,28 @@ tr.l-env{background:rgba(163,163,163,.07)}
 <script>
 if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const STORES=["TorvStore","Dor Block","Orbix Brasil","TorvShop"];
+/* 08/12 (Felipe: "mude o nome TorvShop para House of Decants"): muda só o que APARECE. Por dentro a
+   loja continua "TorvShop", porque essa é a chave do histórico, das vendas no banco e da conexão com o
+   Mercado Livre/Mercado Pago no servidor - trocar a chave desconectaria a loja. */
+const NOME_LOJA_TELA='House of Decants';
+function nomeLojaTela(t){ return String(t).replace(/TorvShop/g,NOME_LOJA_TELA).replace(/TORVSHOP/g,NOME_LOJA_TELA.toUpperCase()); }
+/* usado nos relatórios: win.document.write(relatorioHtml`...`) */
+function relatorioHtml(partes,...vals){ return nomeLojaTela(partes.reduce((s,x,i)=>s+x+(i<vals.length?vals[i]:''),'')); }
+(function(){
+  const re=/torvshop/i;
+  const texto=n=>{ const v=n.nodeValue; if(v&&re.test(v)&&!/^(SCRIPT|STYLE|TEXTAREA)$/.test((n.parentNode&&n.parentNode.nodeName)||'')){ const w=nomeLojaTela(v); if(w!==v) n.nodeValue=w; } };
+  const atrib=e=>['title','placeholder','aria-label'].forEach(a=>{ const v=e.getAttribute&&e.getAttribute(a); if(v&&re.test(v)){ const w=nomeLojaTela(v); if(w!==v) e.setAttribute(a,w); } });
+  const varrer=raiz=>{
+    if(raiz.nodeType===3){ texto(raiz); return; }
+    if(raiz.nodeType!==1||!re.test(raiz.outerHTML)) return;
+    atrib(raiz); const w=document.createTreeWalker(raiz,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+    while(w.nextNode()) w.currentNode.nodeType===3?texto(w.currentNode):atrib(w.currentNode);
+  };
+  new MutationObserver(ms=>ms.forEach(m=>m.type==='characterData'?texto(m.target):m.addedNodes.forEach(varrer)))
+    .observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+  const a=window.alert.bind(window); window.alert=t=>a(nomeLojaTela(t));
+})();
+
 /* dia do mês de fechamento/vencimento do ciclo de fatura do Mercado Livre, por loja - pedido do
    Felipe 24/08, cada loja tem um ciclo diferente. Usado só pra ESTIMAR o vencimento de uma fatura
    ainda em período aberto (o Mercado Livre não informa vencimento real até fechar o período - ver
@@ -915,7 +937,7 @@ function hoje(){
 function prodById(id){ return state.produtos.find(p=>p.id===id); }
 function envioById(id){ return state.envios.find(e=>e.id===id); }
 function normLoja(s){ return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
-function acharLoja(t){ const n=normLoja(t); return STORES.find(l=>normLoja(l)===n)||STORES.find(l=>n.includes(normLoja(l)))||null; }
+function acharLoja(t){ const n=normLoja(t); return STORES.find(l=>normLoja(l)===n)||STORES.find(l=>n.includes(normLoja(l)))||(n.includes(normLoja(NOME_LOJA_TELA))?'TorvShop':null); }
 function enviosOrdenados(){ return [...state.envios].sort((a,b)=>(a.data||'9999-99-99').localeCompare(b.data||'9999-99-99')); }
 /* próximo envio FULL já programado (com data hoje ou futura) para uma loja — usado na aba
    Ruptura de estoque para saber se o estoque vai zerar ANTES desse envio de verdade chegar,
@@ -2949,6 +2971,7 @@ function atualizarCustosDeKits(){
     if(calc===null) return;
     if(Number(p.custo||0)!==calc) p.custo=calc;
   });
+  atualizarDescontosDecant(); /* 08/12: o custo mudou, o desconto do decant acompanha */
 }
 function reconciliarTudo(){ let t=0; repararColetaPresa(); state.produtos.forEach(p=>{ t+=reconciliarProduto(p); }); atualizarCustosDeKits(); return t; }
 function ajustarEstoque(id,novos){
@@ -5595,7 +5618,7 @@ function imprimirConferenciaEstoque(){
   const win=window.open('','_blank');
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   win.document.open();
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Conferência de Estoque</title>
     <style>${relatorioDarkCss()}
@@ -6063,7 +6086,7 @@ function imprimirRelatorioCompraFornecedor(){
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   const total=itensUnificados.reduce((a,i)=>a+(i.custo||0)*i.qtd,0);
   win.document.open();
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Pedido de Compra por Fornecedor</title>
     <style>${relatorioDarkCss()}
@@ -6160,7 +6183,7 @@ function imprimirRelatorioColeta(){
   const win=window.open('','_blank');
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   win.document.open();
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Relatório de Coleta</title>
     <style>${relatorioDarkCss()}
@@ -9309,7 +9332,7 @@ function imprimirRelatorioFechamentoTodasLojas(resultados){
       :`<p class="vazio" style="margin-top:10px">Loja de reserva/reinvestimento — sem retirada de sócio.</p>`}
     </div>`;
   win.document.open();
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Fechamento — Todas as Lojas</title>
     <style>${relatorioDarkCss()}
@@ -10213,7 +10236,7 @@ function imprimirRelatorioAmauri(linhas,totalMargem,totalReembolso,totalRepasse,
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   const linha=(rot,val)=>`<tr><td>${rot}</td><td class="n">${fmtMoney(val)}</td></tr>`;
   win.document.open();
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Fechamento Amauri</title>
     <style>${relatorioDarkCss()}
@@ -11139,7 +11162,7 @@ function imprimirRelatorioMike(linhas,t,pagamentos,totalPago,pct){
   const refMes=(mikeResumoDe||'').slice(0,7);
   const compras=mikeState().compras.filter(c=>(c.data||'').slice(0,7)===refMes).slice().sort((a,b)=>(a.data||'').localeCompare(b.data||''));
   win.document.open();
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Fechamento Mike</title>
     <style>${relatorioDarkCss()}
@@ -13209,7 +13232,7 @@ function imprimirRelatorioEstoqueMinimo(loja){
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   const linhaHtml=x=>`<tr><td>${esc(x.p.sku)}</td><td class="n">${fmtInt(x.minimo)}</td><td class="n">${fmtInt(x.atual)}</td><td class="n"><b>${fmtInt(x.comprarAMais)}</b></td><td class="n">${x.p.custo?fmtMoney(x.p.custo):'—'}</td><td class="n">${x.semCusto?'sem custo':fmtMoney(x.capital)}</td></tr>`;
   win.document.open();
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Estoque Mínimo${estoqueMinimoSoCurvaA?' (Curva A)':''} — ${esc(loja)}</title>
     <style>${relatorioDarkCss()}</style></head><body>
@@ -13634,6 +13657,51 @@ function produtosPromocaoTodos(loja){
    disponível, senão a própria tela ficava mostrando a mesma conta "remontada" que o bug gerava no
    Mercado Livre. */
 function precoBaseProduto(p){ return typeof p.mlPrecoBase==='number'?p.mlPrecoBase:p.mlPreco; }
+/* ================= DESCONTO AUTOMÁTICO DOS DECANTS (08/12) =================
+   Felipe: preço de venda = (custo do decant + frete) ÷ 0,395; a promoção dá o desconto que leva o
+   preço cheio até perto desse valor. Ex.: (10 + 6,85) ÷ 0,395 = 42,66; preço cheio 78 -> 45%.
+   O frete do ML depende do PREÇO FINAL e do peso (decant: 6,85 até 48,99 e 8,15 de 49 a 78,99; kit:
+   6,95 e 8,25), por isso ele é procurado na faixa onde o preço calculado cai. O servidor confirma peso
+   e valor de cada anúncio no ML a cada rodada (p.envioPeso, p.envioFator). A MESMA conta existe no
+   server.js (calcularPromoDecant) - mudou aqui, mude lá. */
+const PROMO_DECANT_DIVISOR=0.395, PROMO_DESC_MIN=10, PROMO_DESC_MAX=70;
+const FRETE_ML_FAIXAS=[49,79,100,120,150,200,Infinity];
+const FRETE_ML_TABELA=[[300,[6.85,8.15,12.95,14.95,16.95,19.05,21.65]],[500,[6.95,8.25,13.85,16.15,18.15,20.45,23.25]],[1000,[7.15,8.45,14.45,16.85,19.05,21.35,24.45]]];
+function calcularPromoDecant(custo,precoCheio,peso,fator){
+  if(!(custo>0)||!(precoCheio>0)) return null;
+  const linha=(FRETE_ML_TABELA.find(l=>(peso||300)<=l[0])||FRETE_ML_TABELA[2])[1];
+  let alvo=0, frete=0, teto=Infinity;
+  for(let i=0;i<linha.length;i++){
+    frete=Math.round(linha[i]*(fator||1)*100)/100; teto=FRETE_ML_FAIXAS[i];
+    alvo=Math.max(19,Math.round((custo+frete)/PROMO_DECANT_DIVISOR*100)/100);
+    if(alvo<teto) break;
+  }
+  const final=d=>Math.round(precoCheio*(1-d/100)*100)/100;
+  let desconto=Math.round((1-alvo/precoCheio)*100);
+  if(desconto<PROMO_DESC_MIN) return {alvo,frete,desconto:null,motivo:'baixo'};
+  if(final(desconto)>=teto) desconto++; /* o arredondamento não pode pular pra faixa de frete mais cara */
+  if(desconto>PROMO_DESC_MAX) return {alvo,frete,desconto:PROMO_DESC_MAX,motivo:'limite'};
+  while(desconto>PROMO_DESC_MIN&&final(desconto)<19) desconto--;
+  return {alvo,frete,desconto};
+}
+/* decant avulso (regra do SKU) ou kit montado só com decants */
+function promoEhDecant(p){
+  const comps=componentesDe(p);
+  if(comps.length) return comps.every(c=>{ const x=prodById(c.produtoId); return !!x&&(perfSkuDecant(x)||!!x.interno&&/decant/i.test(x.sku||'')); })||perfSkuDecant(p)||(/^kit/i.test(p.sku||'')&&/decant/i.test(p.mlTitulo||''));
+  return perfSkuDecant(p)||(/^kit/i.test(p.sku||'')&&/decant/i.test(p.mlTitulo||''));
+}
+function promoDecant(p){ return calcularPromoDecant(custoMedioDe(p),precoBaseProduto(p),p.envioPeso||(/^kit/i.test(p.sku||'')?500:300),p.envioFator); }
+/* grava o desconto em p.descontoPromocao, que é o que a automação do servidor usa. Quem foi editado à
+   mão (p.descontoManual) e quem está sem custo ficam como estão. */
+function atualizarDescontosDecant(){
+  state.produtos.forEach(p=>{
+    const auto=!!p.mlItemId&&!p.descontoManual&&promoEhDecant(p);
+    const custo=auto?Math.round(custoMedioDe(p)*100)/100:0;
+    if(!auto||!(custo>0)){ if(p.promoAuto) p.promoAuto=false; return; }
+    p.promoAuto=true; p.custoPromo=custo;
+    const c=promoDecant(p); if(c) p.descontoPromocao=c.desconto;
+  });
+}
 function precoComDesconto(p){
   if(precoEhFixo19(p)) return null;
   const base=precoBaseProduto(p);
@@ -13699,22 +13767,25 @@ function renderPromocoes(){
         </tr></thead><tbody>${todos.map(p=>{
           const final=precoComDesconto(p);
           const fixo19=precoEhFixo19(p);
-          const travado=!fixo19 && p.descontoPromocao!=null && !promocaoDestravados.has(p.id);
+          const travado=!fixo19 && (p.descontoPromocao!=null||p.promoAuto) && !promocaoDestravados.has(p.id);
           const ativa=p.promocaoAtivaAgora===true;
           const pausado=p.mlStatus!=='active';
           const statusTxt=pausado
             ?`<span class="badge" title="Anúncio pausado no Mercado Livre — a automação só cria promoção de verdade em anúncio ativo. O % já fica configurado, pronto pra quando ele reativar.">⏸ pausado</span>`
             :(ativa?'<span class="badge okv">✓ ativa</span>':'<span class="badge pend">pendente</span>');
           const precoBase=precoBaseProduto(p);
+          const decant=!fixo19&&promoEhDecant(p), conta=decant?promoDecant(p):null, auto=decant&&p.promoAuto;
+          const infoDecant=!decant?'':(!conta?'<div class="hint" style="margin:2px 0 0;color:var(--danger)">cadastre o custo para calcular</div>'
+            :`<div class="hint" style="margin:2px 0 0" title="(custo + frete) ÷ 0,395">(${fmtMoney(custoMedioDe(p))} + frete ${fmtMoney(conta.frete)}) ÷ 0,395 = ${fmtMoney(conta.alvo)}${auto&&conta.motivo==='baixo'?'<br><span style="color:var(--danger)">preço cheio baixo demais para dar 10% de desconto</span>':''}${auto&&conta.motivo==='limite'?'<br><span style="color:var(--danger)">parou nos 70%, o máximo do Mercado Livre</span>':''}</div>`);
           const precoEfetivoDiferente=typeof p.mlPreco==='number'&&typeof precoBase==='number'&&Math.abs(p.mlPreco-precoBase)>=0.005;
           return `<tr${fixo19?' style="opacity:.55"':''}>
             <td class="mono">${esc(p.sku||p.codigo||'')}</td>
             <td>${statusTxt}</td>
             <td class="num">${fmtMoney(precoBase)}${precoEfetivoDiferente?`<div class="hint" style="margin:2px 0 0" title="Preço efetivo agora, já com alguma promoção ativa aplicada - o desconto configurado usa o preço real (${fmtMoney(precoBase)}), não este">vendendo por ${fmtMoney(p.mlPreco)}</div>`:''}</td>
             <td class="num">${fixo19?'<span class="muted">—</span>':(travado
-              ?`<span class="mono">${p.descontoPromocao}%</span> <button class="btn sm" data-destravardesconto="${p.id}" title="Destravar pra editar só este produto">🔒</button>`
-              :`<input type="number" min="0" max="80" step="1" style="width:60px;text-align:right" value="${p.descontoPromocao!=null?p.descontoPromocao:''}" data-descontopromo="${p.id}" placeholder="%">`)}</td>
-            <td class="num">${fixo19?'<span class="muted">—</span>':(final!=null?('<b>'+fmtMoney(final)+'</b>'):'<span class="muted">—</span>')}</td>
+              ?`<span class="mono">${p.descontoPromocao!=null?p.descontoPromocao+'%':'—'}</span>${auto?' <span class="badge okv" title="Calculado sozinho pelo custo e pelo frete">auto</span>':(decant&&p.descontoManual?' <span class="badge">manual</span>':'')} <button class="btn sm" data-destravardesconto="${p.id}" title="Destravar pra editar só este produto">🔒</button>`
+              :`<input type="number" min="0" max="80" step="1" style="width:60px;text-align:right" value="${p.descontoPromocao!=null?p.descontoPromocao:''}" data-descontopromo="${p.id}" placeholder="%">${decant&&p.descontoManual?` <button class="btn sm" data-descontoauto="${p.id}" title="Voltar ao desconto calculado pelo custo e pelo frete">auto</button>`:''}`)}</td>
+            <td class="num">${fixo19?'<span class="muted">—</span>':(final!=null?('<b>'+fmtMoney(final)+'</b>'):'<span class="muted">—</span>')+infoDecant}</td>
           </tr>`;
         }).join('')}</tbody></table></div>`:'<p class="muted">Nenhum anúncio ativo encontrado agora.</p>'}
       </div>`;
@@ -13727,10 +13798,12 @@ function renderPromocoes(){
       const p=prodById(e.target.dataset.descontopromo); if(!p) return;
       const v=e.target.value===''?null:Number(e.target.value);
       p.descontoPromocao=(v!=null&&!isNaN(v)&&v>0)?Math.min(80,v):null;
+      if(promoEhDecant(p)) p.descontoManual=p.descontoPromocao!=null; /* editou à mão: para de calcular sozinho; apagou: volta pro automático */
       promocaoDestravados.delete(p.id); // salvou - volta a travar sozinho
       persist();
     };
   });
+  el.querySelectorAll('[data-descontoauto]').forEach(b=>{ b.onclick=()=>{ const p=prodById(b.dataset.descontoauto); if(!p) return; p.descontoManual=false; promocaoDestravados.delete(p.id); persist(); }; });
   el.querySelectorAll('[data-destravardesconto]').forEach(btn=>{
     btn.onclick=()=>{ promocaoDestravados.add(btn.dataset.destravardesconto); renderPromocoes(); };
   });
