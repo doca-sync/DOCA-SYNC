@@ -488,7 +488,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v510</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v511</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -13290,7 +13290,8 @@ function perfTexto(p){ return `${p.sku||''} ${p.mlTitulo||''} ${p.codigo||''}`; 
    TorvShop, que é decant sem ter a palavra (nas outras lojas, SONATYBLUE é frasco grande). */
 function perfSkuDecant(p){
   const k=normalizarTexto(p.sku||'').replace(/[^a-z0-9]/g,'');
-  return k.includes('decant')||(p.loja==='TorvShop'&&k==='sonatyblue');
+  /* 08/12: aceita o SKU digitado errado no começo (DECANY9PMNIGHTOUT, DECATATTAR) */
+  return k.includes('decant')||/^deca(ny|t(?!hlon))/.test(k)||(p.loja==='TorvShop'&&k==='sonatyblue');
 }
 /* perfume em sociedade com o Mike (marcado na aba Mike, TorvShop) é sempre frasco grande - vale mesmo
    que o título do anúncio não diga "perfume" */
