@@ -99,16 +99,6 @@ pool.query(`create table if not exists auditoria_resultados (
   criado_em timestamptz not null default now(),
   unique (loja, de, ate)
 )`).catch(e => console.error('Falha ao garantir tabela "auditoria_resultados":', e.message));
-/* NOVO 07/12 (aba Perfumes - Felipe: perfume novo com so' 3 unidades projeta pouco pela media
-   ponderada): venda DIA A DIA dos ultimos 30 dias + data de criacao de cada anuncio, pra aba calcular
-   o ritmo so' nos dias em que o perfume estava a' venda. 1 linha por loja, gravada no /sync a partir
-   dos MESMOS pedidos que ele ja' busca (nenhuma chamada a mais ao Mercado Livre). Fica numa tabela
-   separada e sempre dentro de try/catch: se falhar, o /sync e o /data seguem como antes. */
-pool.query(`create table if not exists doca_vendas_dia (
-  loja text primary key,
-  dados jsonb not null,
-  atualizado_em timestamptz not null default now()
-)`).catch(e => console.error('Falha ao garantir tabela "doca_vendas_dia":', e.message));
 const app = express();
 app.use(express.json({ limit: '10mb' })); // o estado inteiro do Doca (produtos, envios, historico) pode passar de 100kb (limite padrao)
 const allowedOrigins = ALLOWED_ORIGIN.split(',').map(s => s.trim()).filter(Boolean);
@@ -298,7 +288,7 @@ app.get('/debug/concorrencia/vendedores', async (req, res) => {
     const datas = {};
     for (let i = 0; i < ids.length; i += 20) {
       const lote = ids.slice(i, i + 20);
-      const r = await fetchItensMl(lote.join(','), 'id,seller_id,date_created,start_time,price,permalink,status', hdr);
+      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote.join(',')}&attributes=id,seller_id,date_created,start_time,price,permalink,status`, hdr);
       const j = await r.json();
       if (Array.isArray(j)) j.forEach(e => { if (e && e.body) datas[e.body.id] = e.body; });
     }
@@ -1522,6 +1512,55 @@ app.get('/debug/vendas', async (req, res) => {
    /debug/vendas-resumo?loja=TorvShop&dias=10&decant=1    -> so' decants
    /debug/vendas-resumo?loja=Dor+Block&dias=10&todos=1    -> todos os produtos
    &novo=1 forca recalcular. Janela: dias civis fechados (fuso Brasilia), igual ao /sync. */
+/* 11/12 (Felipe: "tem algum anuncio de perfume/decant com avaliacao ruim e quantas estrelas?"):
+   /reviews/item/{id} so' funciona pra anuncio da PROPRIA loja (ver nota da pesquisa de mercado).
+   Job em segundo plano, 1 chamada por vez. Uso:
+   /debug/avaliacoes?loja=Dor+Block            -> perfumes+decants ativos, ordenado do pior pro melhor
+   &todos=1 inclui qualquer produto; &max=4.5 so' nota <= max (padrao 4.5); &novo=1 recalcula. */
+const cacheAvaliacoes = new Map();
+app.get('/debug/avaliacoes', async (req, res) => {
+  const loja = req.query.loja;
+  if (!LOJAS_VALIDAS.includes(loja)) return res.status(400).json({ ok: false, erro: `Parametro "loja" invalido. Use um de: ${LOJAS_VALIDAS.join(', ')}` });
+  const todos = !!req.query.todos;
+  const max = Number(req.query.max) || 4.5;
+  const chave = `${loja}|${todos}|${diaBR(new Date().toISOString())}`;
+  const atual = cacheAvaliacoes.get(chave);
+  const montar = (a) => {
+    const lista = a.itens.filter(i => i.nota !== null);
+    const ruins = lista.filter(i => i.nota <= max).sort((x, y) => x.nota - y.nota || y.avaliacoes - x.avaliacoes);
+    return { ok: true, estado: 'pronto', loja, anuncios_lidos: a.itens.length, com_avaliacao: lista.length, sem_avaliacao: a.itens.length - lista.length, falhas: a.falhas, limite_nota: max, abaixo_do_limite: ruins.length, ruins: ruins.slice(0, 60) };
+  };
+  if (atual && !req.query.novo) {
+    if (atual.estado === 'pronto') return res.json(montar(atual));
+    if (atual.estado === 'erro') return res.json({ ok: false, erro: atual.erro });
+    return res.json({ ok: true, estado: 'processando', progresso: atual.progresso, aviso: 'Repita este mesmo link em ~1 minuto.' });
+  }
+  const job = { estado: 'processando', progresso: '0', itens: [], falhas: 0 };
+  cacheAvaliacoes.set(chave, job);
+  (async () => {
+    try {
+      const accessToken = await tokenValido(loja);
+      const r = await pool.query("select ml_item_id, sku, titulo from ml_produtos where loja = $1 and coalesce(status,'') = 'active'", [loja]);
+      const alvo = r.rows.filter(p => todos || /(decan|edp|eau de parfum|parfum|perfume|extrait|edt|eau de toilette)/i.test(p.titulo || ''));
+      let n = 0;
+      for (const p of alvo) {
+        n++; job.progresso = `${n}/${alvo.length}`;
+        try {
+          let resp = await fetch(`https://api.mercadolibre.com/reviews/item/${p.ml_item_id}?limit=1`, { headers: { Authorization: `Bearer ${accessToken}` } });
+          if (resp.status === 429) { await sleep(3000); resp = await fetch(`https://api.mercadolibre.com/reviews/item/${p.ml_item_id}?limit=1`, { headers: { Authorization: `Bearer ${accessToken}` } }); }
+          if (!resp.ok) { job.falhas++; continue; }
+          const j = await resp.json();
+          const total = (j.paging && j.paging.total) || 0;
+          const nota = (total > 0 && typeof j.rating_average === 'number') ? Math.round(j.rating_average * 100) / 100 : null;
+          job.itens.push({ sku: p.sku, titulo: p.titulo, item: p.ml_item_id, nota, avaliacoes: total, niveis: j.rating_levels || null });
+        } catch (e) { job.falhas++; }
+        await sleep(400);
+      }
+      job.estado = 'pronto';
+    } catch (e) { job.estado = 'erro'; job.erro = e.message; }
+  })();
+  res.json({ ok: true, estado: 'processando', aviso: 'Repita este mesmo link em ~1-2 minutos.' });
+});
 const cacheResumoVendas = new Map();
 app.get('/debug/vendas-resumo', async (req, res) => {
   const loja = req.query.loja;
@@ -1800,7 +1839,7 @@ app.get('/ml/ranking-categoria', exigirLogin, async (req, res) => {
     for (let i = 0; i < ids0.length; i += 20) {
       const lote = ids0.slice(i, i + 20).join(',');
       try {
-        const rr = await fetchItensMl(lote, 'id,tags,listing_type_id,status,shipping,catalog_listing,catalog_product_id,user_product_id,seller_id,price', { headers: cab });
+        const rr = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,tags,listing_type_id,status,shipping,catalog_listing,catalog_product_id,user_product_id,seller_id,price`, { headers: cab });
         const jj = await rr.json();
         (Array.isArray(jj) ? jj : []).forEach(w => {
           const b = w && w.body; if (!b || !b.id) return;
@@ -1962,7 +2001,7 @@ app.get('/ml/raio-x', exigirLogin, async (req, res) => {
     for (let i = 0; i < ids.length; i += 20) {
       const lote = ids.slice(i, i + 20).join(',');
       try {
-        const rr = await fetchItensMl(lote, 'id,tags,health,listing_type_id,status,shipping,sold_quantity,available_quantity', { headers: cab });
+        const rr = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,tags,health,listing_type_id,status,shipping,sold_quantity,available_quantity`, { headers: cab });
         const jj = await rr.json();
         (Array.isArray(jj) ? jj : []).forEach(w => {
           const b = w && w.body; if (!b) return;
@@ -3286,56 +3325,6 @@ function extrairSku(it) {
   if (a) return a.value_name || (a.values && a.values[0] && a.values[0].name) || '';
   return '';
 }
-/* NOVO 07/12: o Mercado Livre descontinuou GET /items?ids= (prazo 25/10/2026) e passou a responder 403
-   "ResourceDeprecated" de forma intermitente - foi isso que deixou a TorvShop sem sincronizar desde 05/12
-   (erro real do /sync: "Falha ao buscar detalhes dos itens: Resource deprecated"). Substituto oficial:
-   GET /items/bulk?ids= (ate' 20 por chamada), com "status_code" no lugar de "code" e prefixo "body." em
-   cada campo de attributes. https://developers.mercadolivre.com.br/itens-e-buscas
-   Todos os lugares que usavam a consulta antiga passam por aqui. A resposta volta no formato ANTIGO
-   ({code, body}), entao quem chama nao muda. O que o bulk nao devolver e' lido 1 a 1 em /items/{id}. */
-async function fetchItensMl(ids, attributes, opts) {
-  const lista = (Array.isArray(ids) ? ids : String(ids || '').split(',')).map(s => String(s).trim()).filter(Boolean);
-  const campos = attributes ? attributes.split(',') : null;
-  const passageiro = s => s === 429 || s >= 500;
-  const pedir = async (url) => {
-    let status = 0, j = null;
-    for (let t = 0; t < 3; t++) {
-      try {
-        const r = await fetch(url, opts);
-        status = r.status; j = await r.json().catch(() => null);
-        if (!passageiro(status)) break;
-      } catch (e) { status = 0; j = { message: e.message }; }
-      await sleep(600 * (t + 1));
-    }
-    return { status, j };
-  };
-  const achados = new Map();
-  const qs = campos ? '&attributes=status_code,' + campos.map(c => 'body.' + c).join(',') : '';
-  const b = await pedir(`https://api.mercadolibre.com/items/bulk?ids=${lista.join(',')}${qs}`);
-  if (Array.isArray(b.j)) {
-    for (const e of b.j) {
-      if (!e) continue;
-      const cod = e.status_code ?? e.code ?? (e.body && e.body.id ? 200 : null);
-      const id = (e.body && e.body.id) || e.id;
-      if (id && cod === 200 && e.body) achados.set(String(id), { code: 200, body: e.body });
-      else if (id && cod === 404) achados.set(String(id), { code: 404, body: e.body || null });
-    }
-  } else if (b.status === 401) {
-    return { ok: false, status: 401, json: async () => b.j }; // token invalido: nao adianta tentar 1 a 1
-  }
-  const faltam = lista.filter(id => !achados.has(id));
-  if (faltam.length) console.warn(`[itens-ml] bulk status ${b.status}: ${faltam.length}/${lista.length} lidos 1 a 1${Array.isArray(b.j) ? '' : ' - ' + JSON.stringify(b.j).slice(0, 200)}`);
-  let ultimo = b;
-  for (const id of faltam) {
-    const u = await pedir(`https://api.mercadolibre.com/items/${id}${campos ? '?attributes=' + campos.join(',') : ''}`);
-    if (u.status === 200 && u.j && u.j.id) achados.set(id, { code: 200, body: u.j });
-    else { achados.set(id, { code: u.status || 500, body: u.j }); ultimo = u; }
-    await sleep(60);
-  }
-  const saida = lista.map(id => achados.get(id));
-  if (lista.length && !saida.some(e => e.code === 200 || e.code === 404)) return { ok: false, status: ultimo.status || 502, json: async () => ultimo.j };
-  return { ok: true, status: 200, json: async () => saida };
-}
 async function buscarItensDoVendedor(loja, accessToken, mlUserId) {
   const ids = [];
   let offset = 0;
@@ -3352,16 +3341,13 @@ async function buscarItensDoVendedor(loja, accessToken, mlUserId) {
   const detalhes = [];
   for (let i = 0; i < ids.length; i += 20) {
     const lote = ids.slice(i, i + 20).join(',');
-    const r = await fetchItensMl(lote, null, {
+    const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}`, {
       headers: { Authorization: `Bearer ${accessToken}` }
     });
     const j = await r.json();
     if (!r.ok) throw new Error('Falha ao buscar detalhes dos itens: ' + JSON.stringify(j));
     j.forEach(entry => { if (entry.code === 200) detalhes.push(entry.body); });
   }
-  /* 07/12: o /sync marca como "closed" quem nao veio. Usa a lista de ids do vendedor (nao so' os que deu
-     pra ler), senao uma falha passageira em 1 anuncio encerraria ele no Doca por engano. */
-  detalhes.idsListados = ids;
   return detalhes;
 }
 /* consulta se o anuncio catalogado esta perdendo ou empatando com outro vendedor na mesma
@@ -3593,11 +3579,8 @@ function processarVendas(pedidos, { itemIdFiltro } = {}) {
       if (itemIdFiltro && itemId !== itemIdFiltro) continue;
       const qtd = oi.quantity || 0;
       if (contado) {
-        if (!porItem.has(itemId)) porItem.set(itemId, { v7: 0, v15: 0, v30: 0, dias: {} });
+        if (!porItem.has(itemId)) porItem.set(itemId, { v7: 0, v15: 0, v30: 0 });
         const acc = porItem.get(itemId);
-        /* dia civil da venda: "fim" e' a meia-noite de hoje em Brasilia, entao basta contar blocos de 24h pra tras */
-        const diaVenda = new Date(fim - Math.ceil((fim - dataUsada) / 864e5) * 864e5).toISOString().slice(0, 10);
-        acc.dias[diaVenda] = (acc.dias[diaVenda] || 0) + qtd;
         if (dataUsada >= inicio30 && dataUsada < fim) acc.v30 += qtd;
         if (dataUsada >= inicio15 && dataUsada < fim) acc.v15 += qtd;
         if (dataUsada >= inicio7 && dataUsada < fim) acc.v7 += qtd;
@@ -4908,7 +4891,7 @@ async function buscarResumoFinanceiro(loja, de, ate, onProgress) {
     const idsParaPeso = [...itensVendidos.keys()];
     for (let i = 0; i < idsParaPeso.length; i += 20) {
       const lote = idsParaPeso.slice(i, i + 20).join(',');
-      const r = await fetchItensMl(lote, 'id,attributes', { headers: { Authorization: `Bearer ${accessToken}` } });
+      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,attributes`, { headers: { Authorization: `Bearer ${accessToken}` } });
       const j2 = await r.json();
       (j2 || []).forEach(entry => {
         if (entry.code !== 200) return;
@@ -4934,7 +4917,7 @@ async function buscarResumoFinanceiro(loja, de, ate, onProgress) {
       const dadosItem = new Map();
       for (let i = 0; i < idsSemSaleFee.length; i += 20) {
         const lote = idsSemSaleFee.slice(i, i + 20).join(',');
-        const r = await fetchItensMl(lote, 'id,price,category_id,listing_type_id,site_id', { headers: { Authorization: `Bearer ${accessToken}` } });
+        const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,price,category_id,listing_type_id,site_id`, { headers: { Authorization: `Bearer ${accessToken}` } });
         const j2 = await r.json();
         (j2 || []).forEach(entry => { if (entry.code === 200) dadosItem.set(entry.body.id, entry.body); });
       }
@@ -5063,7 +5046,7 @@ async function buscarResumoFinanceiro(loja, de, ate, onProgress) {
     const titulos = {};
     for (let i = 0; i < idsUnicos.length; i += 20) {
       const lote = idsUnicos.slice(i, i + 20).join(',');
-      const r = await fetchItensMl(lote, 'id,title', { headers: { Authorization: `Bearer ${accessToken}` } });
+      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,title`, { headers: { Authorization: `Bearer ${accessToken}` } });
       const j2 = await r.json();
       (j2 || []).forEach(entry => { if (entry.code === 200) titulos[entry.body.id] = entry.body.title; });
     }
@@ -5193,7 +5176,7 @@ app.get('/perguntas', async (req, res) => {
     const itens = {};
     for (let i = 0; i < itemIds.length; i += 20) {
       const lote = itemIds.slice(i, i + 20).join(',');
-      const r = await fetchItensMl(lote, 'id,title,thumbnail,permalink', {
+      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,title,thumbnail,permalink`, {
         headers: { Authorization: `Bearer ${accessToken}` }
       });
       const j = await r.json();
@@ -5520,7 +5503,6 @@ async function enviarWhatsapp(mensagem) {
    devolve esse detalhe por número (usada pelo /debug/whatsapp/testar); o enviarWhatsapp() comum
    (usado nos alertas de verdade) so' usa o resumo, pra nao poluir o log em produção. */
 async function enviarWhatsappDetalhado(mensagem, destinatarios) {
-  mensagem = String(mensagem).replace(/TorvShop/g, 'House of Decants'); // 08/12: nome novo; por dentro a chave da loja continua TorvShop
   return Promise.all(destinatarios.map(async ({ telefone, apikey }) => {
     try {
       const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(telefone)}&text=${encodeURIComponent(mensagem)}&apikey=${encodeURIComponent(apikey)}`;
@@ -5607,18 +5589,6 @@ const loja = req.query.loja || req.body?.loja;
     let mapaVendas = new Map();
     try {
       mapaVendas = await buscarVendasPorItem(accessToken, conta.ml_user_id);
-      /* venda por dia pra aba Perfumes - ver doca_vendas_dia. So' grava se a busca de vendas deu certo. */
-      try {
-        const porDia = {};
-        for (const it of itens) porDia[it.id] = { d: (mapaVendas.get(it.id) || {}).dias || {}, c: it.date_created ? diaBR(it.date_created) : null };
-        await pool.query(
-          `insert into doca_vendas_dia (loja, dados, atualizado_em) values ($1, $2, now())
-           on conflict (loja) do update set dados = excluded.dados, atualizado_em = now()`,
-          [loja, JSON.stringify(porDia)]
-        );
-      } catch (e) {
-        console.error('Falha ao gravar vendas por dia (seguindo sem essa info):', e.message);
-      }
     } catch (e) {
       console.error('Falha ao buscar vendas (seguindo sem essa info):', e.message);
     }
@@ -5721,7 +5691,7 @@ const loja = req.query.loja || req.body?.loja;
        sincronizacao trouxe pelo menos 1 item - se vier vazia (ex: falha passageira da API do
        ML), nao mexe em nada, pra nao fechar a loja inteira por engano numa falha transitoria. */
     if (itens.length > 0) {
-      const idsAtuais = itens.idsListados || itens.map(it => it.id);
+      const idsAtuais = itens.map(it => it.id);
       await pool.query(
         `update ml_produtos set status = 'closed', atualizado_em = now()
          where loja = $1 and status <> 'closed' and not (ml_item_id = any($2::text[]))`,
@@ -5756,16 +5726,6 @@ app.get('/data', async (req, res) => {
       'select ml_item_id, sku, titulo, quantidade_disponivel, preco, status, catalog_listing, concorrencia_status, concorrencia_preco, perguntas_sem_resposta, vendas_7d, vendas_15d, vendas_30d, visitas_7d, visitas_30d, transferencia_full, recebimentos_full, original_price, atualizado_em from ml_produtos where loja = $1 order by titulo',
       [loja]
     );
-    try {
-      const vd = await pool.query('select dados from doca_vendas_dia where loja = $1', [loja]);
-      const dados = vd.rows[0] && vd.rows[0].dados;
-      if (dados) produtos.rows.forEach(p => {
-        const x = dados[p.ml_item_id];
-        if (x) { p.vendas_dia = x.d; p.criado_ml = x.c; }
-      });
-    } catch (e) {
-      console.error('Falha ao ler vendas por dia (seguindo sem essa info):', e.message);
-    }
     res.json({
       ok: true,
       loja,
@@ -6021,47 +5981,6 @@ async function criarCampanhaDoDoca(accessToken, produtosAlvo, inicioStr, fimStr,
     return null;
   }
 }
-/* NOVO 08/12 (Felipe: desconto automatico dos decants = (custo + frete) / 0,395). MESMA conta do doca.html
-   (calcularPromoDecant) - mudou la', mude aqui. O doca.html marca p.promoAuto e p.custoPromo; aqui so'
-   entram os dois dados que o servidor conhece melhor: o preco cheio e o frete real do anuncio. */
-const PROMO_DECANT_DIVISOR=0.395, PROMO_DESC_MIN=10, PROMO_DESC_MAX=70;
-const FRETE_ML_FAIXAS=[49,79,100,120,150,200,Infinity];
-const FRETE_ML_TABELA=[[300,[6.85,8.15,12.95,14.95,16.95,19.05,21.65]],[500,[6.95,8.25,13.85,16.15,18.15,20.45,23.25]],[1000,[7.15,8.45,14.45,16.85,19.05,21.35,24.45]]];
-function calcularPromoDecant(custo,precoCheio,peso,fator){
-  if(!(custo>0)||!(precoCheio>0)) return null;
-  const linha=(FRETE_ML_TABELA.find(l=>(peso||300)<=l[0])||FRETE_ML_TABELA[2])[1];
-  let alvo=0, frete=0, teto=Infinity;
-  for(let i=0;i<linha.length;i++){
-    frete=Math.round(linha[i]*(fator||1)*100)/100; teto=FRETE_ML_FAIXAS[i];
-    alvo=Math.max(19,Math.round((custo+frete)/PROMO_DECANT_DIVISOR*100)/100);
-    if(alvo<teto) break;
-  }
-  const final=d=>Math.round(precoCheio*(1-d/100)*100)/100;
-  let desconto=Math.round((1-alvo/precoCheio)*100);
-  if(desconto<PROMO_DESC_MIN) return {alvo,frete,desconto:null,motivo:'baixo'};
-  if(final(desconto)>=teto) desconto++; /* o arredondamento não pode pular pra faixa de frete mais cara */
-  if(desconto>PROMO_DESC_MAX) return {alvo,frete,desconto:PROMO_DESC_MAX,motivo:'limite'};
-  while(desconto>PROMO_DESC_MIN&&final(desconto)<19) desconto--;
-  return {alvo,frete,desconto};
-}
-/* confirma no ML o peso cobrado e o valor do frete do anuncio. A consulta responde pelo preco CHEIO; o
-   frete do preco com desconto sai da tabela pela faixa certa, corrigida pelo fator (real / tabela). */
-async function confirmarFreteDecant(accessToken, userId, p) {
-  try {
-    const r = await fetch(`https://api.mercadolibre.com/users/${userId}/shipping_options/free?item_id=${p.mlItemId}`, { headers: { Authorization: `Bearer ${accessToken}` } });
-    if (!r.ok) return false;
-    const j = await r.json();
-    const c = j && j.coverage && j.coverage.all_country;
-    if (!c || !(c.list_cost > 0) || !(c.billable_weight > 0) || c.billable_weight > 1000 || !(p.mlPreco >= 19)) return false;
-    const linha = FRETE_ML_TABELA.find(l => c.billable_weight <= l[0])[1];
-    const tabela = linha[FRETE_ML_FAIXAS.findIndex(t => p.mlPreco < t)];
-    const fator = Math.round(c.list_cost / tabela * 1000) / 1000;
-    if (fator < 0.4 || fator > 1.5) return false; // resposta fora do esperado: fica com o ultimo valor confirmado
-    const mudou = p.envioPeso !== c.billable_weight || p.envioFator !== fator;
-    p.envioPeso = c.billable_weight; p.envioFator = fator;
-    return mudou;
-  } catch (e) { return false; }
-}
 async function rodarAutomacaoPromocoes(motivo, opts) {
   opts = opts || {};
   const forcar = !!opts.forcar; // NAO MEXE MAIS NO COMPORTAMENTO 18/09: antes pulava produto com campanha ja ativa a nao ser que forcar=true - agora toda rodada ja tenta todas as campanhas candidatas (ver comentario abaixo), entao "forcar" ficou sem efeito aqui. Mantido so' pra nao quebrar a chamada existente do botao "Rodar automacao agora" do doca.html.
@@ -6089,7 +6008,7 @@ async function rodarAutomacaoPromocoes(motivo, opts) {
     if (somenteLoja && loja !== somenteLoja) continue;
     const elegiveis = produtos.filter(p =>
       p.loja === loja && p.mlItemId && p.mlStatus === 'active' && !p.mlAusente &&
-      typeof p.mlPreco === 'number' && (p.descontoPromocao > 0 || p.promoAuto === true) &&
+      typeof p.mlPreco === 'number' && p.descontoPromocao > 0 &&
       Math.abs(p.mlPreco - 19) >= 0.005
     );
     if (!elegiveis.length) continue;
@@ -6100,8 +6019,6 @@ async function rodarAutomacaoPromocoes(motivo, opts) {
       console.error(`[promo-automatica] ${motivo} - falha ao pegar token de ${loja}:`, e.message);
       continue;
     }
-    let contaMl = null;
-    try { contaMl = await pegarConta(loja); } catch (e) { /* sem a conta, usa o ultimo frete confirmado */ }
     const entrados = [];
     const precisamCampanhaNova = [];
     const precisaRenovarAmanha = [];
@@ -6167,14 +6084,6 @@ async function rodarAutomacaoPromocoes(motivo, opts) {
         continue;
       }
       const precoBase = typeof p.mlPrecoBase === 'number' ? p.mlPrecoBase : p.mlPreco;
-      /* 08/12: decant no automatico - recalcula o desconto com o preco cheio e o frete de agora */
-      if (p.promoAuto === true && p.custoPromo > 0) {
-        if (contaMl && await confirmarFreteDecant(accessToken, contaMl.ml_user_id, p)) mudou = true;
-        const calc = calcularPromoDecant(p.custoPromo, precoBase, p.envioPeso || (/^kit/i.test(p.sku || '') ? 500 : 300), p.envioFator);
-        const novo = calc ? calc.desconto : null;
-        if (p.descontoPromocao !== novo) { p.descontoPromocao = novo; mudou = true; }
-      }
-      if (!(p.descontoPromocao > 0)) continue;
       /* CORRIGIDO 18/09 (Felipe: "porque os produtos novos não entrou em todas as campanhas
          possíveis só em uma?"): antes, assim que o produto entrava em QUALQUER campanha (ou já
          tinha 1 ativa), a rodada toda pulava ele (`continue` aqui embaixo) e o loop de candidatas
