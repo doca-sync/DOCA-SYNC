@@ -4598,6 +4598,7 @@ async function buscarItensFaturaPorKey(loja, key, pular) {
   }
   return { itens, itensAviso };
 }
+const cacheItensFatura = new Map(); // `${loja}|${key}` -> { pronto, t, resultado, promise }
 async function buscarFaturaMl(loja, chavesComItens) {
   const jaTemItens = key => Array.isArray(chavesComItens) && chavesComItens.includes(key);
   const accessToken = await tokenValido(loja);
@@ -4620,7 +4621,30 @@ async function buscarFaturaMl(loja, chavesComItens) {
   // com divida (tudo pago ou sem periodo fechado ainda), cai pro mais recente mesmo.
   let p = periodos.find(x => x.period_status === 'CLOSED' && typeof x.unpaid_amount === 'number' && x.unpaid_amount > 0);
   if (!p) p = periodos[0];
-  const { itens, itensAviso } = await buscarItensFaturaPorKey(loja, p.key, p.period_status === 'CLOSED' && jaTemItens(p.key));
+  /* 20/12 (Felipe: fatura da Orbix com vencimento 10/12, R$8.902,26 pendente, não aparecia no Doca): o ML devolve
+     o período certo (/monthly/periods: key 2026-12-01, CLOSED, unpaid 8902.26, vence 2026-12-10), mas o
+     DETALHAMENTO dessa fatura é enorme (dezenas de páginas de cobranças + pagamentos, com 429 do ML no meio) e a
+     rota estourava o tempo antes de responder - então o Doca nunca recebia nem o valor. Agora o detalhamento roda
+     em segundo plano (guardado em cache) e a rota espera no máximo 35s; passando disso devolve o valor/vencimento
+     na hora (itens vazios + aviso) e a chamada seguinte já encontra o detalhamento pronto. */
+  const pularItens = p.period_status === 'CLOSED' && jaTemItens(p.key);
+  let itens, itensAviso;
+  if (pularItens) {
+    ({ itens, itensAviso } = { itens: undefined, itensAviso: null });
+  } else {
+    const ck = `${loja}|${p.key}`;
+    let ent = cacheItensFatura.get(ck);
+    if (!ent || (ent.pronto && Date.now() - ent.t > 10 * 60 * 1000)) {
+      ent = { pronto: false, t: Date.now(), resultado: null };
+      ent.promise = buscarItensFaturaPorKey(loja, p.key, false)
+        .then(r => { ent.pronto = true; ent.resultado = r; ent.t = Date.now(); return r; })
+        .catch(e => { ent.pronto = true; ent.resultado = { itens: undefined, itensAviso: 'Detalhamento indisponível: ' + e.message }; ent.t = Date.now(); return ent.resultado; });
+      cacheItensFatura.set(ck, ent);
+    }
+    const r = await Promise.race([ent.promise, sleep(35000).then(() => null)]);
+    if (r) ({ itens, itensAviso } = r);
+    else ({ itens, itensAviso } = { itens: undefined, itensAviso: 'Detalhamento da fatura ainda sendo carregado (fatura grande) - valor e vencimento já estão atualizados; o detalhe aparece na próxima atualização.' });
+  }
   const extrairVencimento = (per) => {
     // NAO cai pro period.date_to como fallback de vencimento (esse era o bug real, achado no
     // debug 24/08 com Orbix/TorvShop: pra periodo ainda OPEN, esse date_to e' so' a data em que
