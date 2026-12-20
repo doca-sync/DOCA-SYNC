@@ -217,8 +217,13 @@ input[type=checkbox]{accent-color:var(--violet);width:17px;height:17px}
 .drop{border:2px dashed rgba(190,190,193,.45);border-radius:var(--r);padding:22px;text-align:center;background:var(--paper);margin-bottom:18px;transition:.18s}
 .drop.dragover{background:rgba(163,163,163,.16);border-color:var(--gold)}
 .drop b{display:block;font-family:Sora;font-size:14.5px;margin-bottom:4px;text-transform:uppercase}
+/* v496: muitos .form-grid têm grid-template-columns inline (4, 5, 6 colunas) e o inline vencia a regra
+   mobile - no celular as colunas ficavam espremidas/desenquadradas (Finanças/Margem). !important força. */
+.form-grid>*{min-width:0}
+.form-grid input,.form-grid select{max-width:100%;box-sizing:border-box}
 @media(max-width:720px){
-  .form-grid{grid-template-columns:1fr}
+  .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  #tab-financas,#tab-mike,#tab-amauri{overflow-x:hidden}
   .card-loja-grid{grid-template-columns:repeat(2,1fr)}
   .file-status{margin-left:0;width:100%}
 }
@@ -345,7 +350,7 @@ nav button[aria-selected=true] .nav-badge{background:rgba(0,0,0,.22)}
   .envio-acts .btn{flex:1;justify-content:center}
   .modal{padding:20px 16px 22px;border-radius:14px}
   .modal-overlay{padding:14px 10px}
-  .form-grid{grid-template-columns:1fr}
+  .form-grid{grid-template-columns:minmax(0,1fr)!important}
   .modal-actions{flex-direction:column-reverse;align-items:stretch}
   .modal-actions .btn{justify-content:center;padding:12px}
   .btn{padding:10px 15px}
@@ -488,7 +493,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v511</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v496</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -502,7 +507,6 @@ tr.l-env{background:rgba(163,163,163,.07)}
       <button data-tab="promocoes" aria-selected="false">Promoções</button>
       <button data-tab="full" aria-selected="false">FULL</button>
       <button data-tab="estoqueminimo" aria-selected="false">Estoque Mínimo</button>
-      <button data-tab="perfumes" aria-selected="false">Perfumes</button>
       <button data-tab="amauri" aria-selected="false">Amauri</button>
       <button data-tab="mike" aria-selected="false">Mike</button>
     </nav>
@@ -540,7 +544,6 @@ tr.l-env{background:rgba(163,163,163,.07)}
     <div id="tab-ruptura" class="hidden"></div>
   </section>
   <section id="tab-estoqueminimo" class="tabpanel hidden"></section>
-  <section id="tab-perfumes" class="tabpanel hidden"></section>
   <section id="tab-amauri" class="tabpanel hidden"></section>
   <section id="tab-mike" class="tabpanel hidden"></section>
 </main>
@@ -561,28 +564,6 @@ tr.l-env{background:rgba(163,163,163,.07)}
 <script>
 if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const STORES=["TorvStore","Dor Block","Orbix Brasil","TorvShop"];
-/* 08/12 (Felipe: "mude o nome TorvShop para House of Decants"): muda só o que APARECE. Por dentro a
-   loja continua "TorvShop", porque essa é a chave do histórico, das vendas no banco e da conexão com o
-   Mercado Livre/Mercado Pago no servidor - trocar a chave desconectaria a loja. */
-const NOME_LOJA_TELA='House of Decants';
-function nomeLojaTela(t){ return String(t).replace(/TorvShop/g,NOME_LOJA_TELA).replace(/TORVSHOP/g,NOME_LOJA_TELA.toUpperCase()); }
-/* usado nos relatórios: win.document.write(relatorioHtml`...`) */
-function relatorioHtml(partes,...vals){ return nomeLojaTela(partes.reduce((s,x,i)=>s+x+(i<vals.length?vals[i]:''),'')); }
-(function(){
-  const re=/torvshop/i;
-  const texto=n=>{ const v=n.nodeValue; if(v&&re.test(v)&&!/^(SCRIPT|STYLE|TEXTAREA)$/.test((n.parentNode&&n.parentNode.nodeName)||'')){ const w=nomeLojaTela(v); if(w!==v) n.nodeValue=w; } };
-  const atrib=e=>['title','placeholder','aria-label'].forEach(a=>{ const v=e.getAttribute&&e.getAttribute(a); if(v&&re.test(v)){ const w=nomeLojaTela(v); if(w!==v) e.setAttribute(a,w); } });
-  const varrer=raiz=>{
-    if(raiz.nodeType===3){ texto(raiz); return; }
-    if(raiz.nodeType!==1||!re.test(raiz.outerHTML)) return;
-    atrib(raiz); const w=document.createTreeWalker(raiz,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
-    while(w.nextNode()) w.currentNode.nodeType===3?texto(w.currentNode):atrib(w.currentNode);
-  };
-  new MutationObserver(ms=>ms.forEach(m=>m.type==='characterData'?texto(m.target):m.addedNodes.forEach(varrer)))
-    .observe(document.documentElement,{childList:true,subtree:true,characterData:true});
-  const a=window.alert.bind(window); window.alert=t=>a(nomeLojaTela(t));
-})();
-
 /* dia do mês de fechamento/vencimento do ciclo de fatura do Mercado Livre, por loja - pedido do
    Felipe 24/08, cada loja tem um ciclo diferente. Usado só pra ESTIMAR o vencimento de uma fatura
    ainda em período aberto (o Mercado Livre não informa vencimento real até fechar o período - ver
@@ -654,7 +635,7 @@ function sociosDaLoja(loja){ return Object.keys(OWNERSHIP_LOJA[loja]||{felipe:50
 function baseDistribuivelLoja(loja,margemLiquida){
   return {base:margemLiquida,geralMes:0};
 }
-const LOCAIS_COLETA=["Felipe","Thiago","Mike","Levar"];
+const LOCAIS_COLETA=["Felipe","Thiago","Levar"];
 const STATUS_LABEL={comprar:"Comprar",coletar:"Coletar",local:"Local"};
 let state={produtos:[],envios:[],tarefas:[],listas:[],full:{cfg:{},itens:[],lidoEm:{},hist:[]},notasFiscais:[],financeiro:{},ads:{cfg:{},campanhas:[],hist:[]},mlSync:{cfg:{}},avisosFornecedor:[],despesas:[],promocoes:{cfg:{},historico:{}}};
 /* produtoId -> timestamp: usado só pra piscar a linha na Previsão quando um envio é
@@ -937,7 +918,7 @@ function hoje(){
 function prodById(id){ return state.produtos.find(p=>p.id===id); }
 function envioById(id){ return state.envios.find(e=>e.id===id); }
 function normLoja(s){ return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
-function acharLoja(t){ const n=normLoja(t); return STORES.find(l=>normLoja(l)===n)||STORES.find(l=>n.includes(normLoja(l)))||(n.includes(normLoja(NOME_LOJA_TELA))?'TorvShop':null); }
+function acharLoja(t){ const n=normLoja(t); return STORES.find(l=>normLoja(l)===n)||STORES.find(l=>n.includes(normLoja(l)))||null; }
 function enviosOrdenados(){ return [...state.envios].sort((a,b)=>(a.data||'9999-99-99').localeCompare(b.data||'9999-99-99')); }
 /* próximo envio FULL já programado (com data hoje ou futura) para uma loja — usado na aba
    Ruptura de estoque para saber se o estoque vai zerar ANTES desse envio de verdade chegar,
@@ -1061,7 +1042,7 @@ function statusAcaoFull(p){
   return {texto:partes.length?partes.join(' · '):'sem estoque, compra ou coleta pendente',tipo};
 }
 /* qtd.coletar já contém o reservadoColeta — não somar duas vezes */
-function valorEstoque(p){ return custoMedioDe(p)*(p.qtd.coletar+p.qtd.local+reservadoLocalDe(p)); }
+function valorEstoque(p){ return (p.custo||0)*(p.qtd.coletar+p.qtd.local+reservadoLocalDe(p)); }
 /* "Valor estoque" na aba Produtos mostra o total (local + FULL) com o detalhe no hover.
    Na Visão Geral os dois continuam em linhas separadas, não mexe nisso aqui. */
 function valorEstoqueDetalhado(p){
@@ -1436,8 +1417,6 @@ function migrar(){
     if(e.localColeta===undefined) e.localColeta=LOCAIS_COLETA[0];
     e.itens.forEach(i=>{ if(!i.id) i.id=gerarId('it'); if(i.geradoCompra===undefined) i.geradoCompra=0; if(i.reservadoColeta===undefined) i.reservadoColeta=0; });
   });
-  repararColetaPresa();
-  atualizarCustosDeKits(); /* 08/12: custo do Mike e kits já certos ao abrir */
 }
 /* ---------- undo ---------- */
 function snapshot(desc){ if(batchDepth>0) return; undoStack.push({desc,data:JSON.stringify(state)}); if(undoStack.length>25) undoStack.shift(); }
@@ -1941,70 +1920,12 @@ function mesclarPorId(local,remoto,baseline){
   });
   return Object.values(porId);
 }
-/* CORRIGIDO 08/12 (Felipe: "tem itens que já apertei o botão coletado e ainda consta como coletar"):
-   "Coletado" mexe no PRODUTO (tira o lote) e no ENVIO (a coletar vira pronto). Na mesclagem o envio
-   inteiro ficava com a versão de UM aparelho: se o celular coletava 2 SKUs e o computador, com a tela
-   ainda desatualizada, mexia em outro SKU do mesmo envio, o produto ficava coletado e o envio voltava
-   pra "a coletar". Agora produtos e envios são combinados campo a campo, contra a última versão em
-   comum: lista com id junta item por item (inclusive o que foi apagado), quantidade soma a mudança
-   dos dois lados, e o resto fica com quem mexeu (este aparelho, se os dois mexeram). */
-const CAMPOS_QTD_MESCLA=new Set(['local','alocado','reservadoColeta','geradoCompra','solicitado']);
-function mesclar3(base,l,r,campo){
-  const jl=JSON.stringify(l), jr=JSON.stringify(r), jb=JSON.stringify(base);
-  if(jl===jr||jr===jb) return l;
-  if(jl===jb) return r;
-  if(CAMPOS_QTD_MESCLA.has(campo)&&[base,l,r].every(x=>typeof x==='number')) return Math.max(0,r+l-base);
-  const lista=x=>Array.isArray(x)&&x.every(i=>i&&typeof i==='object'&&i.id!=null);
-  if(lista(base)&&lista(l)&&lista(r)) return mesclarLista3(base,l,r);
-  const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
-  if(obj(base)&&obj(l)&&obj(r)){
-    const o={};
-    new Set([...Object.keys(r),...Object.keys(l)]).forEach(k=>{ const v=mesclar3(base[k],l[k],r[k],k); if(v!==undefined) o[k]=v; });
-    return o;
-  }
-  return l;
-}
-function mesclarLista3(base,l,r){
-  const mapa=a=>new Map(a.map(x=>[x.id,x])), B=mapa(base), L=mapa(l), R=mapa(r), out=[];
-  r.forEach(x=>{
-    const b=B.get(x.id), y=L.get(x.id);
-    if(y) out.push(b?mesclar3(b,y,x):y);
-    else if(!b||JSON.stringify(b)!==JSON.stringify(x)) out.push(x); /* novo lá, ou apagado aqui mas alterado lá */
-  });
-  l.forEach(y=>{
-    if(R.has(y.id)) return;
-    const b=B.get(y.id);
-    if(!b||JSON.stringify(b)!==JSON.stringify(y)) out.push(y); /* novo aqui, ou apagado lá mas alterado aqui */
-  });
-  return out;
-}
-/* Conserta reserva "a coletar" que não tem mais lote nenhum por trás (foi coletada, e o envio perdeu a
-   baixa). O produto já descontou essas unidades do galpão livre quando o lote chegou, então aqui só o
-   envio muda. Se o pedido desse envio ainda está em Comprar, a compra é que se perdeu: volta pra comprar. */
-function repararColetaPresa(){
-  let total=0;
-  state.produtos.forEach(p=>{
-    let exc=reservadoColetaDe(p)-somaLotes(p);
-    if(exc<=0) return;
-    enviosOrdenados().forEach(e=>{
-      const itens=e.itens.filter(i=>i.produtoId===p.id);
-      let emComprar=(p.pedidos||[]).filter(c=>c.envioId===e.id).reduce((s,c)=>s+(c.qtd||0),0)-itens.reduce((s,i)=>s+(i.geradoCompra||0),0);
-      itens.forEach(i=>{
-        const c=Math.min(exc,i.reservadoColeta||0); if(c<=0) return;
-        const volta=Math.min(c,Math.max(0,emComprar));
-        i.reservadoColeta-=c; i.geradoCompra=(i.geradoCompra||0)+volta; i.alocado=(i.alocado||0)+c-volta;
-        emComprar-=volta; exc-=c; total+=c;
-      });
-    });
-  });
-  return total;
-}
 function mesclarEstados(local,remoto){
   if(!remoto||typeof remoto!=='object') return local;
   const base=ultimoSincronizado||{};
   return {...local,
-    envios:Array.isArray(base.envios)&&Array.isArray(remoto.envios)?mesclarLista3(base.envios,local.envios,remoto.envios):mesclarPorId(local.envios,remoto.envios,base.envios),
-    produtos:Array.isArray(base.produtos)&&Array.isArray(remoto.produtos)?mesclarLista3(base.produtos,local.produtos,remoto.produtos):mesclarPorId(local.produtos,remoto.produtos,base.produtos),
+    envios:mesclarPorId(local.envios,remoto.envios,base.envios),
+    produtos:mesclarPorId(local.produtos,remoto.produtos,base.produtos),
     tarefas:mesclarPorId(local.tarefas,remoto.tarefas,base.tarefas),
     listas:mesclarPorId(local.listas,remoto.listas,base.listas),
     notasFiscais:mesclarPorId(local.notasFiscais,remoto.notasFiscais,base.notasFiscais),
@@ -2053,7 +1974,6 @@ async function salvarNaNuvem(){
          pessoa - restaurar um backup e "usar os dados deste navegador" ao conectar a nuvem. Fora
          isso o servidor recusa gravação sem timestamp (aba com versão antiga em cache). */
       const forcar=nuvemForcarProximaGravacao; nuvemForcarProximaGravacao=false;
-      const enviado=JSON.stringify(state);
       const r=await nuvemFetch('/estado',{method:'POST',body:JSON.stringify({dados:state,seAtualizadoEm:nuvemAtualizadoEm?new Date(nuvemAtualizadoEm).toISOString():null,sobrescreverMesmo:forcar})});
       const j=await r.json();
       if(r.status===409&&j.conflito){
@@ -2075,8 +1995,6 @@ async function salvarNaNuvem(){
         if(tentativasConflito<5){
           tentativasConflito++;
           state=mesclarEstados(state,j.dados);
-          ultimoSincronizado=JSON.parse(JSON.stringify(j.dados)); /* 08/12: a nova base em comum é o que está na nuvem agora */
-          state.produtos.forEach(p=>{sincronizarLotes(p);sincronizarPedidos(p);}); reconciliarTudo(); saveToLocalStorage();
           repararFullItensDuplicados(); // ver comentario 18/09 - mesclarPorId duplica o painel Full quando 2 aparelhos sincronizam antes de puxar a nuvem
           nuvemAtualizadoEm=new Date(j.atualizadoEm).getTime();
           alteracaoLocal=true;
@@ -2093,10 +2011,10 @@ async function salvarNaNuvem(){
       }
       if(!r.ok||!j.ok) throw new Error(j.erro||'Falha ao salvar.');
       nuvemAtualizadoEm=new Date(j.atualizadoEm).getTime();
-      ultimoSincronizado=JSON.parse(enviado);
       if(tentativasConflito>0){ toast('🔀 Combinado automaticamente com o que foi salvo em outro aparelho.'); tentativasConflito=0; }
     } while(nuvemGravarDeNovo);
     alteracaoLocal=false;
+    ultimoSincronizado=JSON.parse(JSON.stringify(state));
     return true;
   }catch(e){
     /* CORRIGIDO 31/08 (4ª volta, Felipe: "não está salvando mais nada, ele dá a mensagem do que
@@ -2610,16 +2528,14 @@ function produtoAdiantadoPeloAmauri(p){
    o dinheiro de verdade (pedido do Felipe 24/08: "pago a vista da conta que tem dinheiro", nem
    sempre é a loja dona do produto) - fica null pra produtos adiantados pelo Amauri, já que aí
    não é dinheiro saindo agora. */
-function comprarPedido(produtoId,pedidoId,contaPagante,precoPago){
+function comprarPedido(produtoId,pedidoId,contaPagante){
   const p=prodById(produtoId); if(!p) return {ok:false,msg:'Produto não encontrado.'};
   const c=(p.pedidos||[]).find(x=>x.id===pedidoId); if(!c) return {ok:false,msg:'Pedido não encontrado.'};
   if(c.qtd<=0) return {ok:false,msg:'Informe uma quantidade maior que zero.'};
   snapshot(`pedido de ${fmtInt(c.qtd)} un. comprado (${p.sku})`);
   const q=c.qtd;
   const adiantadoAmauri=produtoAdiantadoPeloAmauri(p);
-  const preco=precoPago>0?precoPago:(Number(p.custo)||0);
-  custoRegistrarCompra(p,q,preco); /* 08/12: antes de o lote entrar no estoque */
-  const valorTotal=adiantadoAmauri?0:preco*q;
+  const valorTotal=adiantadoAmauri?0:(p.custo||0)*q;
   p.pedidos=p.pedidos.filter(x=>x.id!==pedidoId);
   sincronizarPedidos(p);
   if(!p.lotes) p.lotes=[];
@@ -2632,7 +2548,7 @@ function comprarPedido(produtoId,pedidoId,contaPagante,precoPago){
   if(!Array.isArray(state.notasFiscais)) state.notasFiscais=[];
   state.notasFiscais.push({id:gerarId('nf'),produtoId:p.id,sku:p.sku,codigo:p.codigo,loja:p.loja,
     fornecedor:p.fornecedor,qtd:q,dataCompra:hoje(),loteId:lote.id,recebida:false,numero:'',dataRecebida:null,criadoEm:Date.now(),
-    precoUnit:preco,valorTotal,contaPagante:adiantadoAmauri?null:(contaPagante||p.loja)});
+    valorTotal,contaPagante:adiantadoAmauri?null:(contaPagante||p.loja)});
   p.atualizadoEm=Date.now(); persist();
   return {ok:true,qtd:q};
 }
@@ -2844,97 +2760,6 @@ function reconciliarProduto(p){
   return movido;
 }
 /* garante que nenhum envio fique "falta comprar" havendo estoque livre daquele SKU */
-/* ================= CUSTO MÉDIO PONDERADO (08/12) =================
-   Felipe: "da mesma forma que fazemos o custo médio dos produtos com o Mike, fazer o mesmo pra todos
-   os produtos, conforme for tendo alteração de preço". Agora são DOIS valores:
-   - p.custo = PREÇO DE COMPRA atual (último pago ou combinado). Continua valendo em tudo que é compra
-     futura: Comprar, capital de giro, previsão de compras, Estoque Mínimo, Perfumes.
-   - custoMedioDe(p) = CUSTO MÉDIO das unidades. Vale em margem, CMV, ranking, Ads, fechamento do
-     Amauri e valor de estoque.
-   A cada "Comprei": médio novo = (estoque que ainda existe × médio atual + qtd × preço pago) ÷ total.
-   O estoque conta galpão + a coletar + Full (inclusive SKUs vinculados e o que está dentro de kits).
-   Cada mudança fica em p.custoHist com a data, pra um período já passado continuar com o custo que
-   valia até o fim dele (mesma regra do Mike). Sem histórico nenhum, o médio é o próprio p.custo - ou
-   seja, nada muda até a primeira compra ou alteração de preço. Perfumes do Mike: o custo do cadastro acompanha sozinho o preço médio da aba Mike (dólar + fronteira). */
-/* custo médio da aba Mike pra este produto (ou pro SKU mestre/vinculado dele); null se não é do Mike ou ainda não tem compra lá */
-function custoMikeDe(p,ateISO){
-  const m=state.mike; if(!p||!m||!Array.isArray(m.produtoIds)||!Array.isArray(m.compras)||!m.compras.length) return null;
-  const e=produtoEfetivo(p), grupo=[p.id,e.id,...membrosVinculados(e).map(x=>x.id)];
-  if(!grupo.some(id=>m.produtoIds.includes(id))) return null;
-  const id=grupo.find(i=>mikeCustoMedio(i)); if(!id) return null;
-  return (ateISO&&mikeCustoMedio(id,ateISO))||mikeCustoMedio(id);
-}
-function atualizarCustosDoMike(){
-  state.produtos.forEach(p=>{
-    if(componentesDe(p).length) return;
-    const k=custoMikeDe(p); if(!k) return;
-    const v=Math.round(k.unit*100)/100;
-    if(v>0&&Number(p.custo)!==v) p.custo=v;
-  });
-}
-function custoMedioDe(p,ateISO,vistos){
-  if(!p) return 0;
-  const comps=componentesDe(p);
-  if(comps.length){
-    vistos=vistos||new Set();
-    if(vistos.has(p.id)) return Number(p.custo)||0;
-    const v2=new Set(vistos); v2.add(p.id);
-    let total=0;
-    for(const c of comps){
-      const x=prodById(c.produtoId); if(!x||v2.has(x.id)) return Number(p.custo)||0;
-      total+=custoMedioDe(x,ateISO,v2)*(Number(c.qtdPorUnidade)||1);
-    }
-    return total;
-  }
-  const mk=custoMikeDe(p,ateISO); if(mk) return mk.unit;
-  const h=produtoEfetivo(p).custoHist;
-  if(!Array.isArray(h)||!h.length) return Number(p.custo)||0;
-  if(!ateISO) return h[h.length-1].medio;
-  for(let i=h.length-1;i>=0;i--) if((h[i].d||'')<=ateISO) return h[i].medio;
-  return h[0].antes>0?h[0].antes:h[0].medio;
-}
-/* unidades que já foram compradas e ainda não foram vendidas */
-function estoqueParaCusto(p){
-  const noFull=x=>{ const fi=itemFullDoProduto(x); return fi?(fi.aptas||0)+(fi.transf||0)+(fullCalc(fi).emProcessamento||0):0; };
-  let n=(p.qtd.coletar||0)+totalNoGalpao(p);
-  const grupo=[p,...membrosVinculados(p)], ids=new Set(grupo.map(x=>x.id));
-  grupo.forEach(x=>{ n+=noFull(x); });
-  state.produtos.forEach(k=>componentesDe(k).forEach(c=>{ if(ids.has(c.produtoId)) n+=noFull(k)*(Number(c.qtdPorUnidade)||1); }));
-  return Math.max(0,n);
-}
-function _custoRegistrar(p,e){
-  if(!Array.isArray(p.custoHist)) p.custoHist=[];
-  p.custoHist.push({id:gerarId('ch'),d:hoje(),...e,medio:Math.round(e.medio*1e4)/1e4});
-  if(p.custoHist.length>100) p.custoHist=p.custoHist.slice(-100);
-}
-function custoMedioComCompra(p,qtd,preco){
-  const antes=custoMedioDe(p), estoque=estoqueParaCusto(p);
-  return {antes,estoque,medio:(antes>0&&estoque>0)?(estoque*antes+qtd*preco)/(estoque+qtd):preco};
-}
-/* chamar ANTES de a quantidade comprada entrar no estoque. Sem snapshot/persist: roda dentro da compra */
-function custoRegistrarCompra(p,qtd,preco){
-  if(!(preco>0)||!(qtd>0)||custoMikeDe(p)) return; /* Mike: a compra é lançada na aba dele */
-  _custoRegistrar(p,{tipo:'compra',qtd,preco,...custoMedioComCompra(p,qtd,preco)});
-  p.custo=preco;
-}
-/* mudança de preço feita no cadastro: registra e passa a valer na próxima compra. O médio só muda aqui
-   se não há estoque (nada a ponderar) ou se marcou que o custo estava errado (vale também pra trás). */
-function custoMudarPreco(p,novo,corrigir){
-  const antes=custoMedioDe(p), estoque=estoqueParaCusto(p);
-  if(corrigir) p.custoHist=[];
-  _custoRegistrar(p,{tipo:corrigir?'correcao':'preco',qtd:0,preco:novo,antes:corrigir?novo:antes,estoque,medio:(corrigir||!estoque)?novo:antes});
-  p.custo=novo;
-}
-function custoHistoricoHtml(p){
-  const h=produtoEfetivo(p).custoHist;
-  if(!Array.isArray(h)||!h.length) return '';
-  const nome={compra:'Compra',preco:'Preço alterado no cadastro',correcao:'Correção do custo'};
-  return `<details style="margin:0 0 14px"><summary>Histórico do custo médio (${h.length})</summary>
-    <div class="table-wrap" style="margin-top:8px"><table class="tbl-produtos"><thead><tr><th>Data</th><th>O que foi</th><th class="num">Custo médio</th></tr></thead><tbody>
-    ${h.slice().reverse().map(x=>`<tr><td>${fmtData(x.d)}</td><td style="white-space:normal">${nome[x.tipo]||esc(x.tipo)}<br><small class="muted">${x.qtd?fmtInt(x.qtd)+' un. a ':''}${fmtMoney(x.preco)} · estoque ${x.tipo==='compra'?'antes':'no dia'}: ${fmtInt(x.estoque)}</small></td><td class="num"><b>${fmtMoney(x.medio)}</b></td></tr>`).join('')}
-    ${h[0].tipo!=='correcao'&&h[0].antes>0?`<tr><td class="muted">antes</td><td style="white-space:normal">Custo inicial (já cadastrado)</td><td class="num"><b>${fmtMoney(h[0].antes)}</b></td></tr>`:''}
-    </tbody></table></div></details>`;
-}
 /* CUSTO AUTOMÁTICO DE KIT (pedido do Felipe 01/09): o custo de um kit é sempre a soma do custo
    de cada componente x a quantidade dele por unidade do kit - não faz sentido digitar isso na
    mão, porque desatualiza sozinho toda vez que o custo de um componente muda. Escreve direto no
@@ -2964,16 +2789,14 @@ function custoKitCalculado(p,vistos){
   return Math.round(total*100)/100;
 }
 function atualizarCustosDeKits(){
-  atualizarCustosDoMike(); /* 08/12: antes dos kits, que somam o custo dos componentes */
   state.produtos.forEach(p=>{
     if(!componentesDe(p).length) return;
     const calc=custoKitCalculado(p);
     if(calc===null) return;
     if(Number(p.custo||0)!==calc) p.custo=calc;
   });
-  atualizarDescontosDecant(); /* 08/12: o custo mudou, o desconto do decant acompanha */
 }
-function reconciliarTudo(){ let t=0; repararColetaPresa(); state.produtos.forEach(p=>{ t+=reconciliarProduto(p); }); atualizarCustosDeKits(); return t; }
+function reconciliarTudo(){ let t=0; state.produtos.forEach(p=>{ t+=reconciliarProduto(p); }); atualizarCustosDeKits(); return t; }
 function ajustarEstoque(id,novos){
   const p=prodById(id); if(!p) return {ok:false,msg:'Produto não encontrado.'};
   const rc=reservadoColetaDe(p);
@@ -4507,7 +4330,7 @@ function renderDashboard(){
     const despesasPendentes=despesasNaoPagasLoja(loja);
     const passivo=despesasPendentes.reduce((s,d)=>s+(Number(d.valor)||0),0);
     return {loja,count:ps.length,comprar:sumStat('comprar'),coletar:sumStat('coletar'),local:sumStat('local'),
-      reservado:sumStat('reservado'),valor:sum(valorEstoque),valorColetar:sum(p=>custoMedioDe(p)*p.qtd.coletar),
+      reservado:sumStat('reservado'),valor:sum(valorEstoque),valorColetar:sum(p=>(p.custo||0)*p.qtd.coletar),
       capitalGiro:sum(capitalGiroComprar),fin,full,faturaMl,despesasPendentes,passivo,
       patrimonio:sum(valorEstoque)+full.valor+(fin.mercadoPago||0)+(fin.aReceber||0)-passivo};
   });
@@ -5083,13 +4906,11 @@ function mlAtualizarFullDoSinc(p,item,loja){
     state.full.itens.push(fi);
   }
   const transferido=(typeof item.transferencia_full==='number')?item.transferencia_full:0;
-  const aptasAntes=fi.aptas||0;
   fi.aptas=item.quantidade_disponivel||0;
   fi.v7=(typeof item.vendas_7d==='number')?item.vendas_7d:(fi.v7||0);
   fi.v15=(typeof item.vendas_15d==='number')?item.vendas_15d:(fi.v15||0);
   fi.v30=(typeof item.vendas_30d==='number')?item.vendas_30d:(fi.v30||0);
   fi.transf=transferido;
-  perfRegistrarEstoque(p,aptasAntes,fi); /* 07/12: aba Perfumes */
   fi.aCaminho=transferido;
   fi.aCaminhoFonte='api';
   fi.confirmadoNaoVerificado=0;
@@ -5226,9 +5047,6 @@ function aplicarSincronizacaoFinanceira(loja,j){
    pra não ter a mesma lista de campos copiada em 3 lugares */
 function aplicarItemSincronizado(p,item,loja){
   p.mlItemId=item.ml_item_id;
-  if(item.titulo) p.mlTitulo=item.titulo; /* 07/12: usado na aba Perfumes pra separar frasco grande de decant */
-  /* 07/12: venda por dia só de perfume, pra não inchar o estado salvo na nuvem */
-  if(item.vendas_dia&&perfTipo(p)){ p.mlVendasDia=item.vendas_dia; p.mlCriadoEm=item.criado_ml||null; }
   p.mlQtdDisponivel=item.quantidade_disponivel;
   /* preço atual do anúncio - já vinha do backend (coluna preco de ml_produtos), só não era
      guardado. Usado na meta de TACOS por produto (ver metaTacosPorProduto), pedido do Felipe
@@ -5541,7 +5359,7 @@ function renderProdutos(){
         <tr>
           <td><span class="loja-tag">${esc(p.loja)}</span></td>
           <td class="mono" title="${esc(dicaSku)}">${esc(p.sku)}${medalhaProduto(p)}${p.mlAusente?' <span class="pend" title="Este anúncio não apareceu mais na última sincronização com o Mercado Livre — provavelmente foi excluído/encerrado por lá. Marque a opção Mostrar excluídos no filtro pra continuar vendo.">✕ excluído no ML</span>':''}${p.mlItemId&&p.mlPerguntas>0?` <span title="${p.mlPerguntas} pergunta${p.mlPerguntas===1?'':'s'} sem resposta no Mercado Livre">❓</span>`:''}${mestreVinc?` <button class="btn sm" style="padding:2px 7px;font-size:10.5px" data-manage="${mestreVinc.id}" title="Estoque físico compartilhado — gerenciado pelo SKU ${esc(mestreVinc.sku)}">🔗 ${esc(mestreVinc.sku)}</button>`:''}${vinculados.length?` <span class="muted" style="font-size:10.5px" title="SKUs com o mesmo estoque físico vinculados a este: ${vinculados.map(v=>esc(v.sku)).join(', ')}">🔗×${vinculados.length}</span>`:''}${kitv?` <span class="muted" style="font-size:10.5px" title="Kit: monta a partir de ${componentesDe(p).map(c=>esc((prodById(c.produtoId)||{}).sku||'?')+' x'+c.qtdPorUnidade).join(', ')}">🧩 kit</span>`:''}</td>
-          <td>${(cm=>!(cm>0)?'<span class="tag-zero">sem custo</span>':`<span title="Custo médio ponderado das compras">${fmtMoney(cm)}</span>${!p.vinculadoA&&p.custo>0&&Math.abs(p.custo-cm)>=0.005?`<br><small class="muted" title="Preço da última compra ou da próxima">compra ${fmtMoney(p.custo)}</small>`:''}`)(custoMedioDe(p))}</td>
+          <td>${(!p.custo||p.custo<=0)?'<span class="tag-zero">sem custo</span>':fmtMoney(p.custo)}</td>
           <td class="num">${mProp!=null?mProp.toFixed(2):'<span class="muted">—</span>'}${vinculados.length?` <small class="muted" title="Soma deste + ${vinculados.map(v=>esc(v.sku)).join(', ')} — é esse total que decide quanto comprar/repor">(total: ${(m||0).toFixed(2)})</small>`:''}${mestreVinc?` <small class="muted" title="Estoque e reposição são decididos pelo total no SKU mestre ${esc(mestreVinc.sku)}, não só por este anúncio">🔗</small>`:''}</td>
           <td class="num">${kitv?`<span class="muted" title="${tituloKitv}">${fmtInt(kitv.comprar)} 🧩</span>`:`${fmtInt(mestreVinc?mestreVinc.qtd.comprar:p.qtd.comprar)}${mestreVinc?` <small class="muted" title="Estoque compartilhado com o SKU mestre ${esc(mestreVinc.sku)} — mostrado aqui só pra referência, não soma 2x nos totais">🔗</small>`:''}`}</td>
           <td class="num">${kitv?`<span class="muted" title="${tituloKitv}">${fmtInt(kitv.coletar)} 🧩</span>`:fmtInt(mestreVinc?mestreVinc.qtd.coletar:p.qtd.coletar)}</td>
@@ -5618,7 +5436,7 @@ function imprimirConferenciaEstoque(){
   const win=window.open('','_blank');
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   win.document.open();
-  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Conferência de Estoque</title>
     <style>${relatorioDarkCss()}
@@ -5695,14 +5513,13 @@ function openProdutoModal(id,lojaPadrao){
         return `<label>Custo unitário (R$) <span class="muted" style="font-size:10.5px">· somado do kit</span>
         <input id="fCusto" type="text" readonly title="${esc(detalhe||'')}" style="opacity:.75;cursor:not-allowed" value="${calc!==null?String(calc.toFixed(2)).replace('.',','):''}">
         <span class="muted" style="font-size:10.5px">${calc!==null?esc(detalhe):'Cadastre o custo dos componentes pra somar aqui.'}</span></label>`;
-      })():custoMikeDe(p)?`<label>Custo médio (R$) <span class="muted" style="font-size:10.5px">· automático da aba Mike</span><input id="fCusto" type="text" readonly style="opacity:.75;cursor:not-allowed" value="${String(p.custo).replace('.',',')}"><span class="muted" style="font-size:11px">Média de ${fmtInt(custoMikeDe(p).qtd)} un. compradas</span></label>`:`<label>Preço de compra (R$)<input id="fCusto" type="text" inputmode="decimal" placeholder="0,00" oninput="filtrarValorMoeda(this);const b=document.getElementById('fCorrigirBox');if(b)b.style.display=this.value!==this.defaultValue?'':'none'" value="${p&&p.custo?String(p.custo).replace('.',','):''}">${p&&custoMedioDe(p)>0?`<span class="muted" style="font-size:11px">Custo médio: <b>${fmtMoney(custoMedioDe(p))}</b>${p.vinculadoA?' (do SKU mestre)':' · atualiza em cada "Comprei"'}</span>`:''}</label>${p&&!p.vinculadoA&&p.custo>0?`<label class="chk" id="fCorrigirBox" style="display:none;grid-column:1/-1"><input type="checkbox" id="fCorrigir"> O custo estava errado: trocar também o custo médio</label>`:'<input type="checkbox" id="fCorrigir" hidden>'}`}
+      })():`<label>Custo unitário (R$)<input id="fCusto" type="text" inputmode="decimal" placeholder="0,00" oninput="filtrarValorMoeda(this)" value="${p&&p.custo?String(p.custo).replace('.',','):''}"></label>`}
       <label>Unidades por caixa<input id="fUnidCaixa" type="number" min="1" step="1" placeholder="Ex: 12" value="${p&&p.unidPorCaixa?p.unidPorCaixa:''}"></label>
     </div>
     ${!editing?`<div class="form-grid">
       <label>Quantidade inicial<input id="fQtdInicial" type="number" min="0" value="0"></label>
       <label>Status inicial<select id="fStatusInicial"><option value="comprar">Comprar</option><option value="coletar">Coletar</option><option value="local">Local</option></select></label>
     </div>`:''}
-    ${editing&&!ehKit&&!custoMikeDe(p)?custoHistoricoHtml(p):''}
     <div class="modal-actions"><button class="btn" id="btnCancelar">Cancelar</button>
       <button class="btn acc" id="btnSalvarProduto">${editing?'Salvar alterações':'Cadastrar SKU'}</button></div>
     ${editing?`
@@ -5805,10 +5622,6 @@ function openProdutoModal(id,lojaPadrao){
       const pedidos = st==='comprar'&&q>0 ? [novoPedido(q)] : [];
       batch('cadastro do SKU '+sku,()=>addProduto({loja,sku,codigo,fornecedor,custo,unidPorCaixa,estoqueMinimo:0,qtd,lotes,pedidos,obsCompra:''}));
       closeModal(); toast('SKU cadastrado.');
-    } else if(!ehKit&&!p.vinculadoA&&!custoMikeDe(p)&&p.custo>0&&custo>0&&Math.abs(custo-p.custo)>=0.005){
-      const corr=document.getElementById('fCorrigir').checked;
-      batch('mudança de preço de '+p.sku,()=>{ custoMudarPreco(p,custo,corr); Object.assign(p,{loja,sku,codigo,fornecedor,unidPorCaixa}); p.atualizadoEm=Date.now(); });
-      closeModal(); toast(`Alterações salvas. Custo médio: ${fmtMoney(custoMedioDe(p))}.`);
     } else { updateProduto(id,{loja,sku,codigo,fornecedor,custo,unidPorCaixa}); closeModal(); toast('Alterações salvas.'); }
   };
   if(editing){
@@ -5892,35 +5705,25 @@ function wireAcaoButtons(scope){
     b.onclick=()=>{
       const [pid,cid]=b.dataset.comprei.split('|');
       const p=prodById(pid);
-      const finalizar=(contaPagante,preco)=>{
-        const r=comprarPedido(pid,cid,contaPagante,preco);
+      const finalizar=(contaPagante)=>{
+        const r=comprarPedido(pid,cid,contaPagante);
         if(!r.ok){ alert(r.msg); return; }
         toast(`${fmtInt(r.qtd)} un. de ${p.sku} foram para a lista de coleta.`);
       };
       /* produto adiantado pelo Amauri não desembolsa dinheiro agora - compra direto, sem
          perguntar de qual loja saiu o pagamento. Os demais, pergunta - pedido do Felipe 24/08,
          já que ele às vezes paga com o saldo de outra loja que tem dinheiro sobrando. */
-      /* 08/12: agora sempre confirma o PREÇO PAGO - é ele que atualiza o custo médio */
-      const amauri=produtoAdiantadoPeloAmauri(p), doMike=!!custoMikeDe(p), ped=(p.pedidos||[]).find(x=>x.id===cid);
-      if(!ped) return;
+      if(produtoAdiantadoPeloAmauri(p) || !(p.custo>0)){ finalizar(p.loja); return; }
       const body=openModal(false);
       body.innerHTML=`<h3>Confirmar compra</h3>
-        <p class="hint" style="margin:0 0 10px">${esc(p.sku)} — ${fmtInt(ped.qtd)} un.${amauri?' · adiantado pelo Amauri':''}</p>
-        <div class="form-grid" style="grid-template-columns:1fr">
-          <label>Preço pago por unidade (R$)<input id="cpPreco" type="text" ${doMike?'readonly':''} inputmode="decimal" placeholder="0,00" oninput="filtrarValorMoeda(this)" value="${p.custo>0?String(p.custo).replace('.',','):''}"></label>
-          ${amauri?'':`<label>Loja pagante<select id="cpLoja">${optsLojas(p.loja)}</select></label>`}</div>
-        <p class="hint" id="cpMedio" style="margin:0 0 10px"></p>
+        <p class="hint" style="margin:0 0 10px">${esc(p.sku)} — pago com o saldo de qual loja?</p>
+        <div class="form-grid" style="grid-template-columns:1fr"><label>Loja pagante<select id="cpLoja">${optsLojas(p.loja)}</select></label></div>
         <div class="modal-actions"><button class="btn" id="btnCancelarCompra">Cancelar</button><button class="btn acc" id="btnConfirmarCompra">Confirmar compra</button></div>`;
       document.getElementById('btnCancelarCompra').onclick=closeModal;
-      const inpPreco=document.getElementById('cpPreco');
-      const previa=()=>{ if(doMike){ document.getElementById('cpMedio').textContent='Custo médio da aba Mike. Lance esta compra lá para ele atualizar.'; return; } const v=parseMoeda(inpPreco.value), x=v>0?custoMedioComCompra(p,ped.qtd,v):null;
-        document.getElementById('cpMedio').innerHTML=x?`Total: <b>${fmtMoney(v*ped.qtd)}</b> · Custo médio: ${x.antes>0?fmtMoney(x.antes)+' → ':''}<b>${fmtMoney(x.medio)}</b> <span class="muted">(${fmtInt(x.estoque)} un. em estoque hoje)</span>`:'Sem preço, esta compra não entra no custo médio.'; };
-      inpPreco.addEventListener('input',previa); previa();
       document.getElementById('btnConfirmarCompra').onclick=()=>{
-        const sel=document.getElementById('cpLoja'), contaPagante=sel?sel.value:p.loja, preco=parseMoeda(inpPreco.value);
-        if(p.custo>0&&!(preco>0)){ alert('Informe o preço pago por unidade.'); return; }
+        const contaPagante=document.getElementById('cpLoja').value;
         closeModal();
-        finalizar(contaPagante,preco);
+        finalizar(contaPagante);
       };
     };
   });
@@ -6086,7 +5889,7 @@ function imprimirRelatorioCompraFornecedor(){
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   const total=itensUnificados.reduce((a,i)=>a+(i.custo||0)*i.qtd,0);
   win.document.open();
-  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Pedido de Compra por Fornecedor</title>
     <style>${relatorioDarkCss()}
@@ -6183,7 +5986,7 @@ function imprimirRelatorioColeta(){
   const win=window.open('','_blank');
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   win.document.open();
-  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Relatório de Coleta</title>
     <style>${relatorioDarkCss()}
@@ -6449,7 +6252,7 @@ function selosAds(margem,gastoAds,teto){
   return ` <span style="color:${s.cor};font-weight:700" title="${esc(s.titulo)}">${s.icone}</span>`;
 }
 function metaTacosUnit(p,aliquota,realizado){
-  const custoUnit=custoMedioDe(p);
+  const custoUnit=(p&&p.custo)?p.custo:0;
   const precoRealizado=(realizado&&realizado.precoUnit>0)?realizado.precoUnit:null;
   const precoPorFaixa=!!(p&&Array.isArray(p.mlTags)&&p.mlTags.indexOf('standard_price_by_quantity')>=0);
   const precoAnuncioBruto=(p&&typeof p.mlPreco==='number'&&p.mlPreco>0)?p.mlPreco:null;
@@ -6566,7 +6369,7 @@ function margemContribuicaoCampanha(camp,loja){
     if(!iv) return;
     achou=true;
     const p=state.produtos.find(x=>x.mlItemId===ia.itemId);
-    const custoUnit=custoMedioDe(p,adsLucroResultado.periodo&&adsLucroResultado.periodo.ate);
+    const custoUnit=p&&p.custo?p.custo:0;
     const custoProdutoItem=custoUnit*iv.qtd;
     const impostoItem=iv.valor*(aliquota/100);
     margemTotal+=iv.valor-custoProdutoItem-(iv.tarifa||0)-(iv.freteMl||0)-impostoItem;
@@ -9208,7 +9011,7 @@ function imprimirRelatorioFechamentoTodasLojas(resultados){
          já usada no Resumo Financeiro (ver renderResumoFinanceiroResultado) - meta = 1/3 da
          Margem de Contribuição do produto no período. Só marca quando o produto teve Ads gasto
          de fato E a Margem de Contribuição é positiva. */
-      const custoUnit=custoMedioDe(p,r.resumo.periodo&&r.resumo.periodo.ate);
+      const custoUnit=p&&p.custo?p.custo:0;
       const custoProdutoItem=custoUnit*(it.qtd||0);
       const impostoItem=(it.valor||0)*((aliquotaLoja||0)/100);
       const margemContribItem=(it.valor||0)-custoProdutoItem-(it.tarifa||0)-(it.freteMl||0)-impostoItem;
@@ -9332,7 +9135,7 @@ function imprimirRelatorioFechamentoTodasLojas(resultados){
       :`<p class="vazio" style="margin-top:10px">Loja de reserva/reinvestimento — sem retirada de sócio.</p>`}
     </div>`;
   win.document.open();
-  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Fechamento — Todas as Lojas</title>
     <style>${relatorioDarkCss()}
@@ -9393,8 +9196,7 @@ function calcularCmvResumo(resumo){
   let cmv=0,unidSemCusto=0;
   (resumo.itensVendidos||[]).forEach(it=>{
     const p=produtoDoItemVendido(it);
-    const cu=custoMedioDe(p,resumo.periodo&&resumo.periodo.ate);
-    if(cu>0) cmv+=cu*it.qtd; else unidSemCusto+=it.qtd;
+    if(p&&p.custo>0) cmv+=p.custo*it.qtd; else unidSemCusto+=it.qtd;
   });
   return {cmv,unidSemCusto};
 }
@@ -9628,7 +9430,7 @@ function renderResumoFinanceiroResultado(resumo,loja){
         ${itensOrdenados.map((it,i)=>{
           const p=produtoDoItemVendido(it,loja);
           const nome=p&&p.sku?esc(p.sku):`<span class="muted" title="${esc(it.itemId)} — este anúncio não está ligado a nenhum produto do Doca (provavelmente foi republicado, fechado ou ainda não sincronizou)">${esc(it.titulo||it.itemId)} (sem SKU vinculado)</span>`;
-          const custoUnit=custoMedioDe(p,resumo.periodo&&resumo.periodo.ate);
+          const custoUnit=p&&p.custo?p.custo:0;
           const custoProdutoItem=custoUnit*it.qtd;
           const impostoItem=it.valor*((aliquota||0)/100);
           const margemContribItem=it.valor-custoProdutoItem-(it.tarifa||0)-(it.freteMl||0)-impostoItem;
@@ -9650,7 +9452,7 @@ function renderResumoFinanceiroResultado(resumo,loja){
           ${aberto?`<tr><td colspan="8">
             <div class="form-grid" style="grid-template-columns:repeat(4,1fr);gap:8px 16px;margin:6px 0 10px">
               <div><span class="muted" style="font-size:11px">Faturamento</span><br>${fmtMoney(it.valor)}</div>
-              <div><span class="muted" style="font-size:11px">Custo médio do produto${custoUnit>0?' ('+fmtMoney(custoUnit)+'/un. × '+fmtInt(it.qtd)+')':' (sem custo cadastrado em Produtos)'}</span><br>− ${fmtMoney(custoProdutoItem)}</div>
+              <div><span class="muted" style="font-size:11px">Custo do produto${p&&p.custo?' ('+fmtMoney(custoUnit)+'/un. × '+fmtInt(it.qtd)+')':' (sem custo cadastrado em Produtos)'}</span><br>− ${fmtMoney(custoProdutoItem)}</div>
               <div><span class="muted" style="font-size:11px">Tarifa (comissão ML, % da categoria)</span><br>− ${fmtMoney(it.tarifa||0)}</div>
               <div><span class="muted" style="font-size:11px">Frete (vendedor, rateado por peso)</span><br>− ${fmtMoney(it.freteMl||0)}</div>
               <div><span class="muted" style="font-size:11px">Imposto (${aliquota||0}% do faturamento)</span><br>− ${fmtMoney(impostoItem)}</div>
@@ -10133,7 +9935,7 @@ function calcularLinhaAmauriProduto(p,resumo){
      backend já rateado por item quando o envio tinha mais de 1 produto. É diferente da "coleta"
      abaixo, que é um custo seu (levar a mercadoria até o ponto de despacho, por exemplo). */
   const freteMlTotal=it?(it.freteMl||0):0;
-  const custoProdutoTotal=custoMedioDe(p,resumo.periodo&&resumo.periodo.ate)*qtd;
+  const custoProdutoTotal=(p.custo||0)*qtd;
   const coletaTotal=(c.coleta||0)*qtd;
   const embalagemTotal=(c.embalagem||0)*qtd;
   const etiquetaTotal=(c.etiqueta||0)*qtd;
@@ -10236,7 +10038,7 @@ function imprimirRelatorioAmauri(linhas,totalMargem,totalReembolso,totalRepasse,
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   const linha=(rot,val)=>`<tr><td>${rot}</td><td class="n">${fmtMoney(val)}</td></tr>`;
   win.document.open();
-  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Fechamento Amauri</title>
     <style>${relatorioDarkCss()}
@@ -10862,7 +10664,7 @@ function renderAmauri(){
         ${todosTorvStore.length?todosTorvStore.map(p=>`<tr>
           <td><input type="checkbox" data-amauriprod="${p.id}" ${a.produtoIds.includes(p.id)?'checked':''}></td>
           <td class="mono">${esc(p.sku)}</td>
-          <td class="num">${fmtMoney(custoMedioDe(p))}</td>
+          <td class="num">${fmtMoney(p.custo||0)}</td>
         </tr>`).join(''):'<tr><td colspan="3" class="empty">Nenhum produto cadastrado na TorvStore.</td></tr>'}
       </tbody></table></div>
     </details>
@@ -10881,7 +10683,7 @@ function renderAmauri(){
         </div>
         ${abertoC?`
         <div class="table-wrap" style="margin-top:8px"><table class="tbl-produtos"><thead><tr><th>Custo</th><th class="num">Valor</th><th>Quem paga</th></tr></thead><tbody>
-          ${linhaCustoFixo('Custo médio do produto (por un.)',custoMedioDe(p),idb+'|custoProdutoQuemPagou',c.custoProdutoQuemPagou,'Custo médio ponderado das compras (ver o histórico no cadastro do produto). O fechamento usa o médio que valia até o fim do período.')}
+          ${linhaCustoFixo('Custo do produto (por un.)',p.custo||0,idb+'|custoProdutoQuemPagou',c.custoProdutoQuemPagou,'Puxado direto do custo unitário cadastrado em Produtos — pra mudar o valor, edite lá.')}
           ${linhaCusto('Coleta (por un.)',idb+'|coleta',c.coleta,idb+'|coletaQuemPagou',c.coletaQuemPagou,'Custo de levar a mercadoria até o ponto de despacho/coleta — não é o frete do Mercado Livre (esse entra automático).')}
           ${linhaCusto('Embalagem (por un.)',idb+'|embalagem',c.embalagem,idb+'|embalagemQuemPagou',c.embalagemQuemPagou)}
           ${linhaCusto('Etiqueta (por un.)',idb+'|etiqueta',c.etiqueta,idb+'|etiquetaQuemPagou',c.etiquetaQuemPagou)}
@@ -11162,7 +10964,7 @@ function imprimirRelatorioMike(linhas,t,pagamentos,totalPago,pct){
   const refMes=(mikeResumoDe||'').slice(0,7);
   const compras=mikeState().compras.filter(c=>(c.data||'').slice(0,7)===refMes).slice().sort((a,b)=>(a.data||'').localeCompare(b.data||''));
   win.document.open();
-  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Fechamento Mike</title>
     <style>${relatorioDarkCss()}
@@ -12284,7 +12086,7 @@ function fullCalc(i,envioOverride){
   const jaEnviado=!!(i.enviado&&envioById(i.enviado.envioId));
   const qtd=i.ajuste!=null?i.ajuste:enviar;
   return {r7,r15,r30,soma:somaPond,media,mediaPronta,D,full,proximosProgramados,emProcessamento,consumo,proj,dem,enviar,qtd,cob,
-    rompe,diaRuptura,aguentaAte,vendasIncoer,jaEnviado,custo:fullCusto(i),valor:(fullValorBase+emProcessamento)*custoMedioDe(fullProduto(i))};
+    rompe,diaRuptura,aguentaAte,vendasIncoer,jaEnviado,custo:fullCusto(i),valor:(fullValorBase+emProcessamento)*fullCusto(i)};
 }
 function fullResumo(loja){
   const l=fullItensLoja(loja).map(i=>({i,k:fullCalc(i)}));
@@ -13232,7 +13034,7 @@ function imprimirRelatorioEstoqueMinimo(loja){
   if(!win){ alert('Não foi possível abrir a janela do relatório. Verifique o bloqueador de pop-up.'); return; }
   const linhaHtml=x=>`<tr><td>${esc(x.p.sku)}</td><td class="n">${fmtInt(x.minimo)}</td><td class="n">${fmtInt(x.atual)}</td><td class="n"><b>${fmtInt(x.comprarAMais)}</b></td><td class="n">${x.p.custo?fmtMoney(x.p.custo):'—'}</td><td class="n">${x.semCusto?'sem custo':fmtMoney(x.capital)}</td></tr>`;
   win.document.open();
-  win.document.write(relatorioHtml`<!doctype html><html><head><meta charset="utf-8">
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Estoque Mínimo${estoqueMinimoSoCurvaA?' (Curva A)':''} — ${esc(loja)}</title>
     <style>${relatorioDarkCss()}</style></head><body>
@@ -13259,325 +13061,6 @@ function imprimirRelatorioEstoqueMinimo(loja){
     <script>${relatorioShareScript('Estoque Mínimo — '+loja)}<\/script>
     </body></html>`);
   win.document.close();
-}
-/* ================= Reposição de Perfumes (07/12) =================
-   Felipe: "crie uma nova aba no Doca por loja somente para reposição de perfumes, tanto frasco
-   grande quanto decant". Usa os MESMOS dados que o Doca já sincroniza (vendas 7/15/30d, aptas e
-   transferência do Full) e a MESMA média ponderada da Previsão (fullCalc) - não chama nada novo no
-   servidor. Regras:
-   - repor = média/dia × (prazo até chegar + cobertura) × (1 + margem) − estoque que já está no Full
-     (aptas + em transferência + em processamento). É por ANÚNCIO, porque o estoque Full de um
-     anúncio/loja não serve pra outro.
-   - comprar = repor − o que já existe FORA do Full (galpão livre e reservado, a coletar, a comprar).
-     "Próximos programados" não entra de novo: fisicamente já está contado nesses quatro.
-     SKU vinculado usa o estoque do mestre, e cada unidade só é descontada 1 vez.
-   - decant: o que falta comprar vira frasco de 100 ml (ml aproveitáveis ÷ 5 ml do decant).
-   - kit com componentes: a necessidade do kit é somada nos componentes; o kit em si não é comprado.
-   O que é editado aqui fica em p.perfTipo/p.perfMarca e state.full.cfg.perf. */
-let perfSub=STORES.includes('Dor Block')?'Dor Block':STORES[0]; // loja aberta, ou 'lista'
-let perfSoFaltantes=true;
-let perfSincronizando=false;
-let perfCorrigirAberto=false;
-const PERF_TIPOS={frasco:'Frasco grande',decant:'Decant',kit:'Kit',nao:'Não é perfume'};
-function perfCfg(){
-  const c=state.full.cfg;
-  if(!c.perf||typeof c.perf!=='object') c.perf={};
-  const num=(v,pad)=>(typeof v==='number'&&isFinite(v)&&v>=0)?v:pad;
-  return {prazo:num(c.perf.prazo,7),cobertura:num(c.perf.cobertura,30),margem:num(c.perf.margem,0),mlUtil:num(c.perf.mlUtil,95)||95,diasMin:num(c.perf.diasMin,7)||7};
-}
-function perfTexto(p){ return `${p.sku||''} ${p.mlTitulo||''} ${p.codigo||''}`; }
-/* REGRA DO FELIPE (07/12): decant é só quem tem DECANT no SKU. Única exceção: o SONATYBLUE da
-   TorvShop, que é decant sem ter a palavra (nas outras lojas, SONATYBLUE é frasco grande). */
-function perfSkuDecant(p){
-  const k=normalizarTexto(p.sku||'').replace(/[^a-z0-9]/g,'');
-  /* 08/12: aceita o SKU digitado errado no começo (DECANY9PMNIGHTOUT, DECATATTAR) */
-  return k.includes('decant')||/^deca(ny|t(?!hlon))/.test(k)||(p.loja==='TorvShop'&&k==='sonatyblue');
-}
-/* perfume em sociedade com o Mike (marcado na aba Mike, TorvShop) é sempre frasco grande - vale mesmo
-   que o título do anúncio não diga "perfume" */
-function perfDoMike(p){
-  const ids=state.mike&&state.mike.produtoIds;
-  return p.loja==='TorvShop'&&Array.isArray(ids)&&ids.includes(p.id);
-}
-/* tipo sugerido pelo SKU/título - sempre dá pra corrigir em "Corrigir ou incluir SKU" (p.perfTipo manda) */
-function perfTipoAuto(p){
-  if(perfDoMike(p)&&!perfSkuDecant(p)&&!componentesDe(p).length) return 'frasco';
-  const t=normalizarTexto(perfTexto(p));
-  if(/valvula|borrifador|atomizador|porta.?perfume|^frascos? de vidro|frascos? vazio|aromatizador|organizador|box olfativo|fita olfativa/.test(t)&&!perfSkuDecant(p)) return null;
-  const ehDecant=perfSkuDecant(p);
-  const ehPerfume=/decant|\bedp\b|\bedt\b|parfum|perfume|extrait|eau de toilette/.test(t);
-  if(componentesDe(p).length){
-    if(ehDecant||ehPerfume) return 'kit';
-    return componentesDe(p).some(c=>{ const x=prodById(c.produtoId); return x&&!componentesDe(x).length&&['frasco','decant'].includes(perfTipo(x)); })?'kit':null;
-  }
-  if(!ehDecant&&!ehPerfume) return null;
-  if(/^kit/.test(normalizarTexto(p.sku||''))) return 'kit';
-  return ehDecant?'decant':'frasco';
-}
-function perfTipo(p){
-  if(p.perfTipo==='nao') return null;
-  /* kit com componentes nunca é comprado como unidade, mesmo que marquem outro tipo */
-  if(componentesDe(p).length) return (p.perfTipo||perfTipoAuto(p))?'kit':null;
-  return p.perfTipo||perfTipoAuto(p);
-}
-/* marca (07/12, Felipe: "separar por marca, no caso lab 8 e árabe"): LAB 8 tem prioridade porque a
-   própria LAB 8 tem uma linha "árabe". As lojas só trabalham com essas duas, então o que não é
-   LAB 8 (pelo título ou pela lista de nomes do catálogo) é árabe. p.perfMarca corrige exceções. */
-const PERF_MARCAS={lab8:'LAB 8',arabe:'Árabe'};
-const PERF_LAB8=new Set('effervescent effervescentsummer summer efvsummer efv sonatyblue allumer alumer allumersport acquadiotto bluedelab8 bullet clubblue codigo8 deepventus dom8 dom8homme eaudemiyako eaudemiako miyako miako enigmatico enigmaperfeito jobselixir jobsintense savana bluesavana woodgreen oudpremium oldpremium nectarhoney windstorm spicyflame vision strategy vanilla alzahabi zafar angeline diamant dolceblue lavita madamebelle misssunshine thenight solene donatella afrodisia infinityintensewomen infinityintensemen provoking pistacchiointenso chocolateintenso cherryintense therustic thewave eaudedominique audaz etienne'.split(' '));
-function perfMarca(p){
-  if(PERF_MARCAS[p.perfMarca]) return p.perfMarca;
-  if(perfDoMike(p)) return 'arabe';
-  const t=normalizarTexto(perfTexto(p)+' '+(p.fornecedor||''));
-  if(/lab ?8|\bfluy\b|\blf ?8\b/.test(t)) return 'lab8';
-  if(PERF_LAB8.has(normalizarTexto(perfNomeBase(p)).replace(/[^a-z0-9]/g,''))) return 'lab8';
-  return 'arabe';
-}
-const PERF_ML_DECANT=5; /* todo decant das lojas é de 5 ml */
-/* RITMO REAL (07/12, Felipe: "perfume novo, que colocou só 3 unidades de cada, se for só pela média
-   ponderada vai dar pouca reposição"): a ponderada divide por 7/15/30 dias mesmo quando o perfume só
-   teve estoque em alguns deles. Aqui divide o que vendeu nos últimos 30 dias só pelos dias em que ele
-   estava à venda:
-   - começo: anúncio novo (até 45 dias) conta da 1ª venda, ou do dia em que o Doca viu o estoque
-     entrar (p.perfDesde); anúncio antigo conta a janela inteira de 30 dias;
-   - fim: se o Full está zerado agora, conta só até a última venda;
-   - dias no meio em que o Doca viu o Full zerado (p.perfZerado) saem da conta.
-   Com 1 venda só não dá pra medir ritmo (fica na ponderada), e nunca divide por menos que "diasMin",
-   pra 3 vendas num dia não virarem 3 por dia pro mês inteiro. Só SOBE a média, nunca derruba. */
-function perfRitmo(p,fi){
-  if(!fi||!p.mlVendasDia) return null;
-  const h=hoje(), ontem=_somaDiasISO(h,-1), jan=_somaDiasISO(h,-30);
-  const dias=Object.keys(p.mlVendasDia).filter(d=>d>=jan&&d<=ontem&&p.mlVendasDia[d]>0).sort();
-  const un=dias.reduce((s,d)=>s+p.mlVendasDia[d],0);
-  if(un<2) return null;
-  const novo=!!p.mlCriadoEm&&p.mlCriadoEm>=_somaDiasISO(h,-45);
-  let ini=jan;
-  if(p.perfDesde&&p.perfDesde>jan) ini=p.perfDesde; else if(novo) ini=dias[0];
-  if(dias[0]<ini) ini=dias[0];
-  const zerado=!((fi.aptas||0)>0);
-  const fim=zerado?dias[dias.length-1]:ontem;
-  const fora=(p.perfZerado||[]).filter(d=>d>=ini&&d<=fim&&!p.mlVendasDia[d]).length;
-  const disp=Math.max(1,_diasEntreISO(ini,fim)-fora);
-  if(disp>=30) return null; /* teve estoque o mês todo: a ponderada já está certa */
-  return {un,disp,novo,zerado,media:un/Math.max(disp,perfCfg().diasMin)};
-}
-/* anota, a cada sincronização, quando o estoque entrou e em que dias o Full estava zerado */
-function perfRegistrarEstoque(p,antes,fi){
-  if(!perfTipo(p)) return;
-  const h=hoje(), tem=(fi.aptas||0)>0;
-  if(tem&&!(antes>0)&&!(fi.v30>0)) p.perfDesde=h;
-  const lim=_somaDiasISO(h,-31);
-  let z=(p.perfZerado||[]).filter(d=>d>=lim);
-  if(!tem&&!z.includes(h)) z.push(h);
-  if(tem) z=z.filter(d=>d!==h);
-  if(z.length) p.perfZerado=z; else delete p.perfZerado;
-}
-/* calcula TODAS as lojas de uma vez: estoque compartilhado (SKU vinculado) só pode ser descontado 1x */
-function perfCalcular(){
-  const c=perfCfg(), linhas=new Map();
-  const vivo=p=>!p.mlAusente&&p.mlStatus!=='closed';
-  const nova=(p,tipo,conferir)=>{
-    const fi=itemFullDoProduto(p), k=fi?fullCalc(fi):null;
-    const ponderada=k?k.media:0, rit=perfRitmo(p,fi);
-    const usaRitmo=!!rit&&rit.media>ponderada, media=usaRitmo?rit.media:ponderada;
-    const full=fi?(fi.aptas||0)+(fi.transf||0)+(k.emProcessamento||0):0;
-    const demanda=media*(c.prazo+c.cobertura)*(1+c.margem/100);
-    const l={p,tipo,conferir:!!conferir,fi,media,ponderada,rit:usaRitmo?rit:null,full,proprio:p.repoPausada?0:Math.max(0,Math.ceil(demanda-full-1e-9)),doKit:0,
-      dias:media>0?full/media:null,fora:0,usado:0,comprar:0,frascos:0,semComponente:false};
-    linhas.set(p.id,l); return l;
-  };
-  state.produtos.forEach(p=>{
-    if(!vivo(p)||(p.repoPausada&&!perfDoMike(p))) return;
-    const t=perfTipo(p); if(t) nova(p,t);
-  });
-  /* explode os kits nos componentes (aceita kit dentro de kit, ignora referência circular) */
-  const explodir=(kit,qtd,vistos)=>{
-    if(vistos.has(kit.id)) return;
-    const v2=new Set(vistos); v2.add(kit.id);
-    componentesDe(kit).forEach(x=>{
-      const comp=prodById(x.produtoId); if(!comp||comp.perfTipo==='nao') return;
-      const q=qtd*(x.qtdPorUnidade||1);
-      if(componentesDe(comp).length){ explodir(comp,q,v2); return; }
-      let l=linhas.get(comp.id);
-      if(!l){ const t=perfTipo(comp); l=nova(comp,t&&t!=='kit'?t:(/decan|\b\d{1,2}\s?ml\b/i.test(perfTexto(kit))?'decant':'frasco'),!t); }
-      l.doKit+=q;
-    });
-  };
-  [...linhas.values()].filter(l=>l.tipo==='kit').forEach(l=>{
-    if(!componentesDe(l.p).length){ l.semComponente=true; return; }
-    if(l.proprio>0) explodir(l.p,l.proprio,new Set());
-  });
-  /* desconta o estoque fora do Full: 1º o próprio mestre, depois os vinculados, quem acaba antes primeiro */
-  const pool={};
-  const ordem=[...linhas.values()].sort((a,b)=>(!!a.p.vinculadoA-!!b.p.vinculadoA)||((a.dias==null?1e9:a.dias)-(b.dias==null?1e9:b.dias)));
-  ordem.forEach(l=>{
-    const base=produtoEfetivo(l.p);
-    l.repor=l.proprio+l.doKit;
-    if(l.tipo==='kit'){ l.comprar=l.semComponente?l.repor:0; return; }
-    if(pool[base.id]===undefined) pool[base.id]=(base.qtd.comprar||0)+(base.qtd.coletar||0)+totalNoGalpao(base);
-    l.fora=pool[base.id];
-    l.usado=Math.min(l.repor,l.fora);
-    /* o que existe de verdade (galpão + a coletar) sai primeiro; o resto é só pedido em aberto em Comprar */
-    l.tem=Math.min(l.usado,Math.max(0,l.fora-(base.qtd.comprar||0))); l.pedido=l.usado-l.tem;
-    pool[base.id]-=l.usado;
-    l.comprar=l.repor-l.usado;
-    if(l.tipo==='decant'){
-      l.rende=Math.max(1,Math.floor(c.mlUtil/PERF_ML_DECANT));
-      l.frascos=Math.ceil(l.comprar/l.rende);
-    } else l.frascos=l.comprar;
-    const custo=Number(base.custo)||0;
-    l.semCusto=l.comprar>0&&!custo;
-    l.valor=l.tipo==='decant'?l.frascos*l.rende*custo:l.comprar*custo;
-  });
-  return ordem;
-}
-function perfOrdenar(a,b){ return b.frascos-a.frascos||b.repor-a.repor||b.media-a.media||String(a.p.sku).localeCompare(String(b.p.sku)); }
-/* nome do perfume sem "DECANT"/"5ML", pra juntar o frasco grande e o decant do mesmo perfume */
-function perfNomeBase(p){
-  const s=String(p.sku||'').toUpperCase().replace(/DECANTE?S?/g,' ').replace(/\b\d{1,2}\s?ML\b/g,' ').replace(/[^A-Z0-9À-Ú]+/g,' ').trim();
-  return s||String(p.sku||'').toUpperCase();
-}
-function perfListaCompra(linhas){
-  const m={};
-  linhas.forEach(l=>{
-    if(l.tipo==='kit'||!l.frascos) return;
-    const nome=perfNomeBase(l.p), ch=normalizarTexto(nome).replace(/[^a-z0-9]/g,'');
-    const x=m[ch]=m[ch]||{nome,marca:perfMarca(l.p),venda:0,decant:0,lojas:{},fornecedores:new Set(),valor:0,semCusto:false};
-    x[l.tipo==='decant'?'decant':'venda']+=l.frascos;
-    x.lojas[l.p.loja]=(x.lojas[l.p.loja]||0)+l.frascos;
-    const f=produtoEfetivo(l.p).fornecedor; if(f) x.fornecedores.add(f);
-    x.valor+=l.valor||0; if(l.semCusto) x.semCusto=true;
-  });
-  return Object.values(m).sort((a,b)=>(b.venda+b.decant)-(a.venda+a.decant)||a.nome.localeCompare(b.nome));
-}
-function perfTextoLista(lista,titulo){
-  const t=lista.reduce((s,x)=>s+x.venda+x.decant,0);
-  return `*${titulo}* — ${fmtData(hoje())}\n\n`+Object.keys(PERF_MARCAS).filter(k=>lista.some(x=>x.marca===k)).map(k=>`*${PERF_MARCAS[k]}*\n`+lista.filter(x=>x.marca===k).map(x=>`${x.venda+x.decant}x ${x.nome}${x.venda&&x.decant?` (${x.venda} venda + ${x.decant} decant)`:(x.decant?' (decant)':'')}`).join('\n')).join('\n\n')+`\n\nTotal: ${t} frasco(s)`;
-}
-async function perfAtualizarLoja(loja){
-  if(perfSincronizando||mlSincronizandoAgora[loja]){ toast('Já está atualizando.'); return; }
-  perfSincronizando=true; mlSincronizandoAgora[loja]=true; renderPerfumes();
-  try{ aplicarSincronizacaoAutomatica(await mlSincronizarLoja(loja)); delete mlUltimoErroAuto[loja]; toast(`✓ ${loja} atualizada.`); }
-  catch(e){ mlUltimoErroAuto[loja]=e.message; toast('⚠ Não consegui atualizar: '+e.message); }
-  finally{ perfSincronizando=false; mlSincronizandoAgora[loja]=false; renderPerfumes(); }
-}
-/* quando o Mercado Livre foi lido DE VERDADE pra esta loja (mlAtualizadoEm vem do servidor). Aviso
-   pedido depois de 07/12: a TorvShop estava parada em 05/12 e a aba mostrava 0 venda de um perfume
-   que tinha vendido 4, sem nenhum sinal de que o dado era velho. */
-function perfUltimaLeitura(loja){
-  return state.produtos.reduce((m,p)=>{ const t=p.loja===loja&&p.mlAtualizadoEm?Date.parse(p.mlAtualizadoEm):NaN; return t>m?t:m; },0);
-}
-function perfAvisoVelho(loja){
-  const t=perfUltimaLeitura(loja);
-  if(!state.produtos.some(p=>p.loja===loja&&p.mlItemId)||Date.now()-t<6*36e5) return '';
-  return `<div class="aviso risco"><span>⚠</span><span><b>${esc(loja)} está desatualizada.</b> Última leitura do Mercado Livre: ${esc(t?fLidoTxt(t):'nunca')}. Venda e estoque depois disso não estão na conta — atualize antes de comprar.</span></div>`;
-}
-function perfTabela(ls,tipo){
-  const dec=tipo==='decant';
-  const tit={mike:'🤝 MIKE',frasco:'🧴 Frasco grande',decant:'💧 Decant',kit:'📦 Kits'}[tipo];
-  /* MIKE mostra sempre TODOS os frascos da sociedade, mesmo com "Só quem precisa repor" marcado */
-  const vis=(perfSoFaltantes&&tipo!=='mike'?ls.filter(l=>l.repor>0):ls).slice().sort(perfOrdenar);
-  const totFr=ls.reduce((s,l)=>s+(tipo==='kit'?0:l.frascos),0);
-  const detFull=l=>`Aptas: ${fmtInt(l.fi?l.fi.aptas:0)} · Em transferência: ${fmtInt(l.fi?l.fi.transf:0)} · Em processamento: ${fmtInt(l.full-(l.fi?(l.fi.aptas||0)+(l.fi.transf||0):0))}`;
-  const detFora=l=>{ const b=produtoEfetivo(l.p); return `${b.id!==l.p.id?`Estoque do SKU ${b.sku} (${b.loja}) · `:''}Galpão: ${fmtInt(totalNoGalpao(b))} · A coletar: ${fmtInt(b.qtd.coletar)} · A comprar (já pedido): ${fmtInt(b.qtd.comprar)}`; };
-  return `<div class="card" style="margin-bottom:14px">
-    <div class="estmin-head"><h3 style="margin:0">${tit} <span class="badge">${ls.length} SKU(s)</span></h3>
-      ${tipo!=='kit'?`<div class="muted" style="font-size:13px">Comprar: <b style="color:var(--gold)">${fmtInt(totFr)} frasco(s)</b></div>`:''}</div>
-    ${tipo==='kit'?'<p class="hint" style="margin:6px 0 0">O que falta de kit já está somado nos perfumes que compõem cada um.</p>':''}
-    ${!vis.length?`<p class="empty-inline">${ls.length?'Tudo coberto. 🎉':'Nenhum SKU deste tipo nesta loja.'}</p>`:`
-    <div class="table-wrap" style="margin-top:10px"><table class="tbl-produtos"><thead><tr>
-      <th>SKU</th>${tipo!=='kit'?`<th class="num">${dec?'Frascos 100 ml':'Frascos'}</th>`:''}
-      ${tipo==='kit'?'<th class="num" title="Quanto falta no Full pra cobrir o prazo + a cobertura">Repor (un.)</th>':''}
-      <th class="num">7 / 15 / 30 dias</th><th class="num">Média/dia</th><th class="num">No Full</th><th class="num">Dura</th></tr></thead><tbody>
-      ${vis.map(l=>`<tr>
-        <td class="mono" title="${esc(l.p.mlTitulo||l.p.codigo||'')}">${esc(l.p.sku)}${medalhaProduto(l.p)}${l.rit&&l.rit.novo?' <span class="badge cam">novo</span>':''}${l.fi&&!((l.fi.aptas||0)>0)?' <span class="badge pend">zerado</span>':''}${l.p.repoPausada?' <span class="badge" title="Aviso de ruptura pausado: não entra na compra">sem repor</span>':''}${l.p.mlStatus==='paused'?' <span class="badge">pausado</span>':''}${l.conferir?' <span class="tag-zero">conferir tipo</span>':''}${l.semComponente?' <span class="tag-zero" title="Cadastre os perfumes do kit em Produtos → Kit pra eles entrarem na compra">sem componentes</span>':''}</td>
-        ${tipo!=='kit'?`<td class="num" title="${esc(`Falta no Full: ${fmtInt(l.repor)} un.${l.doKit?` (${fmtInt(l.doKit)} pra kits)`:''} · Já descontado — ${detFora(l)}`)}">${l.frascos>0?`<b style="color:var(--gold);font-size:15px">${fmtInt(l.frascos)}</b>${dec?`<div class="hint" style="margin:0">pra ${fmtInt(l.comprar)} decants</div>`:''}${l.tem?`<div class="hint okv" style="margin:0">+ ${fmtInt(l.tem)} que já tem</div>`:''}${l.pedido?`<div class="hint" style="margin:0;color:#FFE08A">+ ${fmtInt(l.pedido)} já em Comprar</div>`:''}`:(l.repor>0?`${l.tem?`<div class="okv" style="font-size:12px">já tem ${fmtInt(l.tem)}</div>`:''}${l.pedido?`<div style="font-size:12px;color:#FFE08A">${fmtInt(l.pedido)} já em Comprar</div>`:''}`:'<span class="muted">—</span>')}</td>`:''}
-        ${tipo==='kit'?`<td class="num">${fmtInt(l.repor)}</td>`:''}
-        <td class="num">${l.fi?`${fmtInt(l.fi.v7)} / ${fmtInt(l.fi.v15)} / ${fmtInt(l.fi.v30)}`:'<span class="muted">—</span>'}</td>
-        <td class="num"${l.rit?` title="Pela média ponderada seria ${l.ponderada.toFixed(2).replace('.',',')}. Aqui conta só os dias em que estava à venda${l.rit.disp<perfCfg().diasMin?` (dividido por ${perfCfg().diasMin}, o mínimo configurado)`:''}."`:''}>${l.media>0?l.media.toFixed(2).replace('.',','):'<span class="muted">—</span>'}${l.rit?`<div class="hint cam" style="margin:0">${fmtInt(l.rit.un)} un. em ${fmtInt(l.rit.disp)} dia${l.rit.disp===1?'':'s'}</div>`:''}</td>
-        <td class="num" title="${esc(detFull(l))}">${fmtInt(l.full)}</td>
-        <td class="num">${l.dias==null?'<span class="muted">—</span>':`<span class="${l.dias<perfCfg().prazo?'pend':''}">${fmtInt(Math.floor(l.dias))} d</span>`}</td></tr>`).join('')}
-    </tbody></table></div>`}
-  </div>`;
-}
-function renderPerfumes(){
-  const el=document.getElementById('tab-perfumes'); if(!el) return;
-  const c=perfCfg(), todas=perfCalcular();
-  const porLoja=Object.fromEntries(STORES.map(l=>[l,todas.filter(x=>x.p.loja===l)]));
-  const frascos=ls=>ls.reduce((s,x)=>s+(x.tipo==='kit'?0:x.frascos),0);
-  const ehLista=perfSub==='lista', ls=ehLista?todas:(porLoja[perfSub]||[]);
-  const compra=perfListaCompra(ls), totFr=frascos(ls);
-  const frVenda=frascos(ls.filter(x=>x.tipo==='frasco')), frDec=frascos(ls.filter(x=>x.tipo==='decant'));
-  const valor=ls.reduce((s,x)=>s+(x.valor||0),0), semCusto=ls.filter(x=>x.semCusto).length;
-  const urg=ls.filter(x=>x.media>0&&x.dias<c.prazo).length;
-  const marcas=Object.keys(PERF_MARCAS);
-  const candidatos=ehLista?[]:state.produtos.filter(p=>p.loja===perfSub&&!p.mlAusente&&p.mlStatus!=='closed'&&!p.repoPausada).sort((a,b)=>String(a.sku).localeCompare(String(b.sku)));
-  el.innerHTML=`
-    <h1 class="page-title">Reposição de Perfumes</h1>
-    <div class="subnav" id="subPerf">
-      ${STORES.map(l=>`<button data-perfsub="${esc(l)}" aria-selected="${perfSub===l}">${esc(l)}${frascos(porLoja[l])?` <span class="nav-badge">${fmtInt(frascos(porLoja[l]))}</span>`:''}</button>`).join('')}
-      <button data-perfsub="lista" aria-selected="${ehLista}">🛒 Lista de compra</button>
-    </div>
-    <div class="card" style="margin-bottom:14px">
-      <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:0">
-        <label>Chega no Full em (dias)<input type="number" min="0" max="90" data-perfcfg="prazo" value="${c.prazo}"></label>
-        <label>Cobertura (dias)<input type="number" min="1" max="120" data-perfcfg="cobertura" value="${c.cobertura}"></label>
-        <label>Margem extra (%)<input type="number" min="0" max="300" data-perfcfg="margem" value="${c.margem}"></label>
-        <label>ml úteis por frasco de 100<input type="number" min="5" max="100" data-perfcfg="mlUtil" value="${c.mlUtil}"></label>
-        <label>Base mínima p/ novo (dias)<input type="number" min="1" max="30" data-perfcfg="diasMin" value="${c.diasMin}"></label>
-      </div>
-      <p class="hint">Média ponderada ${state.full.cfg.p7}/${state.full.cfg.p15}/${state.full.cfg.p30}, a mesma da Previsão. <b>Perfume novo ou que ficou sem estoque</b> usa o ritmo só dos dias em que estava à venda, dividido por pelo menos ${fmtInt(c.diasMin)} dias (número menor = compra mais). ${fmtInt(c.mlUtil)} ml úteis rendem ${Math.floor(c.mlUtil/5)} decants de 5 ml. Vale pra todas as lojas.</p>
-    </div>
-    <div class="cards-linha">
-      <div class="card mini"><span class="rot">Frascos a comprar</span><b>${fmtInt(totFr)}</b><small>${fmtInt(frVenda)} pra vender inteiro · ${fmtInt(frDec)} pra decant</small></div>
-      <div class="card mini"><span class="rot">Custo estimado</span><b>${fmtMoney(valor)}</b><small>${semCusto?`⚠ ${semCusto} SKU(s) sem custo, fora da soma`:'pelo custo cadastrado em Produtos'}</small></div>
-      <div class="card mini ${urg?'alerta':''}"><span class="rot">Acaba antes de chegar</span><b>${fmtInt(urg)}</b><small>SKU(s) com menos de ${fmtInt(c.prazo)} dias no Full</small></div>
-    </div>
-    ${ehLista?`${STORES.map(perfAvisoVelho).join('')}
-      <div class="card"><div class="estmin-head"><h3 style="margin:0">Todas as lojas</h3>${compra.length?'<button class="btn sm gold" id="btnPerfCopiar">📋 Copiar lista</button>':''}</div>
-      <p class="hint" style="margin:6px 0 0">Junta o frasco grande e o decant quando o SKU tem o mesmo nome. Cada loja é arredondada pra frasco inteiro.</p>
-      ${compra.length?marcas.filter(k=>compra.some(x=>x.marca===k)).map(k=>{ const cm=compra.filter(x=>x.marca===k); return `<h3 style="margin:18px 0 0;color:var(--gold)">${PERF_MARCAS[k]} · ${fmtInt(cm.reduce((s,x)=>s+x.venda+x.decant,0))} frasco(s)</h3><div class="table-wrap" style="margin-top:10px"><table class="tbl-produtos"><thead><tr><th>Perfume</th><th class="num">Total de frascos</th><th class="num">Pra vender</th><th class="num">Pra decant</th><th>Por loja</th><th>Fornecedor</th></tr></thead><tbody>
-        ${cm.map(x=>`<tr><td class="mono">${esc(x.nome)}</td><td class="num"><b style="color:var(--gold);font-size:15px">${fmtInt(x.venda+x.decant)}</b></td><td class="num">${x.venda||'<span class="muted">—</span>'}</td><td class="num">${x.decant||'<span class="muted">—</span>'}</td><td>${Object.entries(x.lojas).map(([l,q])=>`${esc(l)}: ${fmtInt(q)}`).join(' · ')}</td><td>${esc([...x.fornecedores].join(', '))||'<span class="muted">—</span>'}</td></tr>`).join('')}
-      </tbody></table></div>`; }).join(''):'<p class="empty-inline">Nada pra comprar agora. 🎉</p>'}</div>`
-    :`
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
-        <button class="btn" id="btnPerfSync" ${mlSincronizandoAgora[perfSub]?'disabled':''}>${mlSincronizandoAgora[perfSub]?'⏳ Atualizando…':'↻ Atualizar vendas e estoque'}</button>
-        ${compra.length?'<button class="btn" id="btnPerfCopiar">📋 Copiar lista</button>':''}
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="chkPerfFalt" ${perfSoFaltantes?'checked':''}> Só quem precisa repor</label>
-        <span class="muted" style="font-size:12.5px">Dados: ${esc(fLidoTxt(perfUltimaLeitura(perfSub)))}</span>
-      </div>
-      ${perfAvisoVelho(perfSub)}
-      ${mlUltimoErroAuto[perfSub]?`<div class="aviso risco"><span>⚠</span><span>A última atualização falhou: ${esc(mlUltimoErroAuto[perfSub])}. Os números abaixo são da leitura anterior.</span></div>`:''}
-      ${ls.some(x=>x.fi&&x.fi.v30>0&&!x.p.mlVendasDia)?'<div class="aviso atencao"><span>ℹ</span><span>Ainda sem a venda dia a dia de alguns perfumes desta loja: esses estão só pela média ponderada. Clique em <b>Atualizar vendas e estoque</b>. Se o aviso continuar, falta publicar o server.js novo.</span></div>':''}
-      ${marcas.map(k=>{ const m=ls.filter(x=>perfMarca(x.p)===k&&x.tipo!=='kit'); return `
-        <div class="estmin-head" style="margin:22px 0 10px;padding-bottom:8px;border-bottom:2px solid var(--gold)"><h2 style="margin:0;font-size:19px">${PERF_MARCAS[k]}</h2><b style="color:var(--gold)">${fmtInt(frascos(m))} frasco(s) a comprar</b></div>
-        ${['mike','frasco','decant'].map(t=>[t,m.filter(x=>(x.tipo==='frasco'&&perfDoMike(x.p)?'mike':x.tipo)===t)]).filter(x=>x[1].length).map(x=>perfTabela(x[1],x[0])).join('')||'<p class="empty-inline">Nenhum SKU desta marca nesta loja.</p>'}`; }).join('')}
-      ${ls.some(x=>x.tipo==='kit')?perfTabela(ls.filter(x=>x.tipo==='kit'),'kit'):''}
-      ${candidatos.length?`<details class="card" id="perfCorrigir" ${perfCorrigirAberto?'open':''}><summary>Corrigir ou incluir SKU</summary>
-        <div class="envio-full-row" style="margin-top:12px">
-          <select class="qty-acao" style="width:auto;max-width:100%" id="perfAddSku" aria-label="SKU"><option value="">Escolha o SKU...</option>${candidatos.map(p=>`<option value="${esc(p.id)}">${esc(p.sku)}</option>`).join('')}</select>
-          <select class="qty-acao" style="width:auto" id="perfAddTipo" aria-label="Tipo">${Object.entries(PERF_TIPOS).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select>
-          <select class="qty-acao" style="width:auto" id="perfAddMarca" aria-label="Marca">${Object.entries(PERF_MARCAS).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select>
-          <button class="btn sm acc" id="btnPerfAdd">Salvar</button>
-        </div></details>`:''}`}`;
-  el.querySelectorAll('[data-perfsub]').forEach(b=>b.onclick=()=>{ perfSub=b.dataset.perfsub; renderPerfumes(); });
-  el.querySelectorAll('[data-perfcfg]').forEach(i=>i.onchange=()=>{
-    const k=i.dataset.perfcfg, v=Number(i.value);
-    if(i.value===''||!isFinite(v)||v<Number(i.min)||v>Number(i.max)){ toast(`Use um valor entre ${i.min} e ${i.max}.`); i.value=perfCfg()[k]; return; }
-    state.full.cfg.perf[k]=v; persist();
-  });
-  const on=(id,fn)=>{ const b=document.getElementById(id); if(b) b.onclick=fn; };
-  on('btnPerfSync',()=>perfAtualizarLoja(perfSub));
-  on('btnPerfCopiar',()=>copiarTexto(perfTextoLista(compra,'Compra de perfumes'+(ehLista?'':' · '+perfSub)),'Lista copiada.'));
-  const det=document.getElementById('perfCorrigir'); if(det) det.ontoggle=()=>{ perfCorrigirAberto=det.open; };
-  const selSku=document.getElementById('perfAddSku');
-  if(selSku) selSku.onchange=()=>{ const p=prodById(selSku.value); if(!p) return; const l=ls.find(x=>x.p.id===p.id);
-    document.getElementById('perfAddTipo').value=l?l.tipo:'nao'; document.getElementById('perfAddMarca').value=perfMarca(p); };
-  on('btnPerfAdd',()=>{ const p=prodById(selSku.value); if(!p){ toast('Escolha o SKU.'); return; }
-    snapshot('reposição de perfumes ('+p.sku+')');
-    p.perfTipo=document.getElementById('perfAddTipo').value; p.perfMarca=document.getElementById('perfAddMarca').value;
-    p.atualizadoEm=Date.now(); persist(); toast('✓ '+p.sku+' salvo.'); });
-  const chk=document.getElementById('chkPerfFalt'); if(chk) chk.onchange=()=>{ perfSoFaltantes=chk.checked; renderPerfumes(); };
 }
 /* ---------- render ---------- */
 /* ================= Promoções (11/09) =================
@@ -13658,51 +13141,6 @@ function produtosPromocaoTodos(loja){
    disponível, senão a própria tela ficava mostrando a mesma conta "remontada" que o bug gerava no
    Mercado Livre. */
 function precoBaseProduto(p){ return typeof p.mlPrecoBase==='number'?p.mlPrecoBase:p.mlPreco; }
-/* ================= DESCONTO AUTOMÁTICO DOS DECANTS (08/12) =================
-   Felipe: preço de venda = (custo do decant + frete) ÷ 0,395; a promoção dá o desconto que leva o
-   preço cheio até perto desse valor. Ex.: (10 + 6,85) ÷ 0,395 = 42,66; preço cheio 78 -> 45%.
-   O frete do ML depende do PREÇO FINAL e do peso (decant: 6,85 até 48,99 e 8,15 de 49 a 78,99; kit:
-   6,95 e 8,25), por isso ele é procurado na faixa onde o preço calculado cai. O servidor confirma peso
-   e valor de cada anúncio no ML a cada rodada (p.envioPeso, p.envioFator). A MESMA conta existe no
-   server.js (calcularPromoDecant) - mudou aqui, mude lá. */
-const PROMO_DECANT_DIVISOR=0.395, PROMO_DESC_MIN=10, PROMO_DESC_MAX=70;
-const FRETE_ML_FAIXAS=[49,79,100,120,150,200,Infinity];
-const FRETE_ML_TABELA=[[300,[6.85,8.15,12.95,14.95,16.95,19.05,21.65]],[500,[6.95,8.25,13.85,16.15,18.15,20.45,23.25]],[1000,[7.15,8.45,14.45,16.85,19.05,21.35,24.45]]];
-function calcularPromoDecant(custo,precoCheio,peso,fator){
-  if(!(custo>0)||!(precoCheio>0)) return null;
-  const linha=(FRETE_ML_TABELA.find(l=>(peso||300)<=l[0])||FRETE_ML_TABELA[2])[1];
-  let alvo=0, frete=0, teto=Infinity;
-  for(let i=0;i<linha.length;i++){
-    frete=Math.round(linha[i]*(fator||1)*100)/100; teto=FRETE_ML_FAIXAS[i];
-    alvo=Math.max(19,Math.round((custo+frete)/PROMO_DECANT_DIVISOR*100)/100);
-    if(alvo<teto) break;
-  }
-  const final=d=>Math.round(precoCheio*(1-d/100)*100)/100;
-  let desconto=Math.round((1-alvo/precoCheio)*100);
-  if(desconto<PROMO_DESC_MIN) return {alvo,frete,desconto:null,motivo:'baixo'};
-  if(final(desconto)>=teto) desconto++; /* o arredondamento não pode pular pra faixa de frete mais cara */
-  if(desconto>PROMO_DESC_MAX) return {alvo,frete,desconto:PROMO_DESC_MAX,motivo:'limite'};
-  while(desconto>PROMO_DESC_MIN&&final(desconto)<19) desconto--;
-  return {alvo,frete,desconto};
-}
-/* decant avulso (regra do SKU) ou kit montado só com decants */
-function promoEhDecant(p){
-  const comps=componentesDe(p);
-  if(comps.length) return comps.every(c=>{ const x=prodById(c.produtoId); return !!x&&(perfSkuDecant(x)||!!x.interno&&/decant/i.test(x.sku||'')); })||perfSkuDecant(p)||(/^kit/i.test(p.sku||'')&&/decant/i.test(p.mlTitulo||''));
-  return perfSkuDecant(p)||(/^kit/i.test(p.sku||'')&&/decant/i.test(p.mlTitulo||''));
-}
-function promoDecant(p){ return calcularPromoDecant(custoMedioDe(p),precoBaseProduto(p),p.envioPeso||(/^kit/i.test(p.sku||'')?500:300),p.envioFator); }
-/* grava o desconto em p.descontoPromocao, que é o que a automação do servidor usa. Quem foi editado à
-   mão (p.descontoManual) e quem está sem custo ficam como estão. */
-function atualizarDescontosDecant(){
-  state.produtos.forEach(p=>{
-    const auto=!!p.mlItemId&&!p.descontoManual&&promoEhDecant(p);
-    const custo=auto?Math.round(custoMedioDe(p)*100)/100:0;
-    if(!auto||!(custo>0)){ if(p.promoAuto) p.promoAuto=false; return; }
-    p.promoAuto=true; p.custoPromo=custo;
-    const c=promoDecant(p); if(c) p.descontoPromocao=c.desconto;
-  });
-}
 function precoComDesconto(p){
   if(precoEhFixo19(p)) return null;
   const base=precoBaseProduto(p);
@@ -13768,25 +13206,22 @@ function renderPromocoes(){
         </tr></thead><tbody>${todos.map(p=>{
           const final=precoComDesconto(p);
           const fixo19=precoEhFixo19(p);
-          const travado=!fixo19 && (p.descontoPromocao!=null||p.promoAuto) && !promocaoDestravados.has(p.id);
+          const travado=!fixo19 && p.descontoPromocao!=null && !promocaoDestravados.has(p.id);
           const ativa=p.promocaoAtivaAgora===true;
           const pausado=p.mlStatus!=='active';
           const statusTxt=pausado
             ?`<span class="badge" title="Anúncio pausado no Mercado Livre — a automação só cria promoção de verdade em anúncio ativo. O % já fica configurado, pronto pra quando ele reativar.">⏸ pausado</span>`
             :(ativa?'<span class="badge okv">✓ ativa</span>':'<span class="badge pend">pendente</span>');
           const precoBase=precoBaseProduto(p);
-          const decant=!fixo19&&promoEhDecant(p), conta=decant?promoDecant(p):null, auto=decant&&p.promoAuto;
-          const infoDecant=!decant?'':(!conta?'<div class="hint" style="margin:2px 0 0;color:var(--danger)">cadastre o custo para calcular</div>'
-            :`<div class="hint" style="margin:2px 0 0" title="(custo + frete) ÷ 0,395">(${fmtMoney(custoMedioDe(p))} + frete ${fmtMoney(conta.frete)}) ÷ 0,395 = ${fmtMoney(conta.alvo)}${auto&&conta.motivo==='baixo'?'<br><span style="color:var(--danger)">preço cheio baixo demais para dar 10% de desconto</span>':''}${auto&&conta.motivo==='limite'?'<br><span style="color:var(--danger)">parou nos 70%, o máximo do Mercado Livre</span>':''}</div>`);
           const precoEfetivoDiferente=typeof p.mlPreco==='number'&&typeof precoBase==='number'&&Math.abs(p.mlPreco-precoBase)>=0.005;
           return `<tr${fixo19?' style="opacity:.55"':''}>
             <td class="mono">${esc(p.sku||p.codigo||'')}</td>
             <td>${statusTxt}</td>
             <td class="num">${fmtMoney(precoBase)}${precoEfetivoDiferente?`<div class="hint" style="margin:2px 0 0" title="Preço efetivo agora, já com alguma promoção ativa aplicada - o desconto configurado usa o preço real (${fmtMoney(precoBase)}), não este">vendendo por ${fmtMoney(p.mlPreco)}</div>`:''}</td>
             <td class="num">${fixo19?'<span class="muted">—</span>':(travado
-              ?`<span class="mono">${p.descontoPromocao!=null?p.descontoPromocao+'%':'—'}</span>${auto?' <span class="badge okv" title="Calculado sozinho pelo custo e pelo frete">auto</span>':(decant&&p.descontoManual?' <span class="badge">manual</span>':'')} <button class="btn sm" data-destravardesconto="${p.id}" title="Destravar pra editar só este produto">🔒</button>`
-              :`<input type="number" min="0" max="80" step="1" style="width:60px;text-align:right" value="${p.descontoPromocao!=null?p.descontoPromocao:''}" data-descontopromo="${p.id}" placeholder="%">${decant&&p.descontoManual?` <button class="btn sm" data-descontoauto="${p.id}" title="Voltar ao desconto calculado pelo custo e pelo frete">auto</button>`:''}`)}</td>
-            <td class="num">${fixo19?'<span class="muted">—</span>':(final!=null?('<b>'+fmtMoney(final)+'</b>'):'<span class="muted">—</span>')+infoDecant}</td>
+              ?`<span class="mono">${p.descontoPromocao}%</span> <button class="btn sm" data-destravardesconto="${p.id}" title="Destravar pra editar só este produto">🔒</button>`
+              :`<input type="number" min="0" max="80" step="1" style="width:60px;text-align:right" value="${p.descontoPromocao!=null?p.descontoPromocao:''}" data-descontopromo="${p.id}" placeholder="%">`)}</td>
+            <td class="num">${fixo19?'<span class="muted">—</span>':(final!=null?('<b>'+fmtMoney(final)+'</b>'):'<span class="muted">—</span>')}</td>
           </tr>`;
         }).join('')}</tbody></table></div>`:'<p class="muted">Nenhum anúncio ativo encontrado agora.</p>'}
       </div>`;
@@ -13799,22 +13234,26 @@ function renderPromocoes(){
       const p=prodById(e.target.dataset.descontopromo); if(!p) return;
       const v=e.target.value===''?null:Number(e.target.value);
       p.descontoPromocao=(v!=null&&!isNaN(v)&&v>0)?Math.min(80,v):null;
-      if(promoEhDecant(p)) p.descontoManual=p.descontoPromocao!=null; /* editou à mão: para de calcular sozinho; apagou: volta pro automático */
       promocaoDestravados.delete(p.id); // salvou - volta a travar sozinho
       persist();
     };
   });
-  el.querySelectorAll('[data-descontoauto]').forEach(b=>{ b.onclick=()=>{ const p=prodById(b.dataset.descontoauto); if(!p) return; p.descontoManual=false; promocaoDestravados.delete(p.id); persist(); }; });
   el.querySelectorAll('[data-destravardesconto]').forEach(btn=>{
     btn.onclick=()=>{ promocaoDestravados.add(btn.dataset.destravardesconto); renderPromocoes(); };
   });
 }
+/* v496 (Felipe: "o Doca está travando ao trocar de aba / selecionar período em Finanças"): cada persist()
+   chamava renderAll() que redesenhava as ~20 abas de uma vez, mesmo as escondidas. Agora só desenha as
+   seções sempre necessárias + a aba que está na tela; as outras são desenhadas quando você abre a aba
+   (irParaAba -> renderAll). Terceiro campo = aba dona da seção (null = sempre). */
 function renderAll(){
-  /* cada seção isolada: se uma falhar, as outras continuam atualizando */
-  [['bloqueio',renderBloqueio],['avisos',renderAvisos],['tarefas',renderTarefas],['onboarding',renderOnboard],['visão geral',renderDashboard],
-   ['produtos',renderProdutos],['comprar',renderComprar],['coletar',renderColetar],['notas fiscais',renderNotasFiscais],['finanças',renderFinancas],['ads',renderAds],['promoções',renderPromocoes],
-   ['previsão FULL',renderPrevisao],['envios',renderEnvio],['ruptura',renderRuptura],['estoque mínimo',renderEstoqueMinimo],['perfumes',renderPerfumes],['amauri',renderAmauri],['mike',renderMike],['barra',updateFileStatus],['menu',atualizarBadgeTarefas]
-  ].forEach(([nome,fn])=>{
+  const btnAtiva=document.querySelector('#mainNav button[aria-selected="true"]');
+  const abaAtiva=btnAtiva?btnAtiva.dataset.tab:'tarefas';
+  const secoes=[['bloqueio',renderBloqueio,null],['avisos',renderAvisos,null],['tarefas',renderTarefas,null],['onboarding',renderOnboard,null],['visão geral',renderDashboard,'dashboard'],
+   ['produtos',renderProdutos,'produtos'],['comprar',renderComprar,'comprar'],['coletar',renderColetar,'coletar'],['notas fiscais',renderNotasFiscais,'notasfiscais'],['finanças',renderFinancas,'financas'],['ads',renderAds,'ads'],['promoções',renderPromocoes,'promocoes'],
+   ['previsão FULL',renderPrevisao,'full'],['envios',renderEnvio,'full'],['ruptura',renderRuptura,'full'],['estoque mínimo',renderEstoqueMinimo,'estoqueminimo'],['amauri',renderAmauri,'amauri'],['mike',renderMike,'mike'],['barra',updateFileStatus,null],['menu',atualizarBadgeTarefas,null]];
+  secoes.forEach(([nome,fn,aba])=>{
+    if(aba&&aba!==abaAtiva) return;
     try{ fn(); }catch(err){ console.error('Erro ao renderizar '+nome,err); toast('⚠ Erro ao atualizar a aba '+nome+'. Recarregue a página.'); }
   });
 }
@@ -13833,6 +13272,7 @@ function irParaAba(nome){
   document.querySelectorAll('.tabpanel').forEach(p=>p.classList.add('hidden'));
   const p=document.getElementById('tab-'+nome); if(p) p.classList.remove('hidden');
   if(sub) irParaSub(sub);
+  renderAll(); // v496: desenha só a aba que acabou de abrir (as outras ficam sem redesenhar)
   if(nome==='tarefas') mostrarAlertaTarefasDoDia();
   if(nome==='financas') mostrarAlertaDespesasDoDia();
   try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){}
