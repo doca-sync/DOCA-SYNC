@@ -288,7 +288,7 @@ app.get('/debug/concorrencia/vendedores', async (req, res) => {
     const datas = {};
     for (let i = 0; i < ids.length; i += 20) {
       const lote = ids.slice(i, i + 20);
-      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote.join(',')}&attributes=id,seller_id,date_created,start_time,price,permalink,status`, hdr);
+      const r = await fetchItemsMulti(`https://api.mercadolibre.com/items?ids=${lote.join(',')}&attributes=id,seller_id,date_created,start_time,price,permalink,status`, hdr);
       const j = await r.json();
       if (Array.isArray(j)) j.forEach(e => { if (e && e.body) datas[e.body.id] = e.body; });
     }
@@ -1839,7 +1839,7 @@ app.get('/ml/ranking-categoria', exigirLogin, async (req, res) => {
     for (let i = 0; i < ids0.length; i += 20) {
       const lote = ids0.slice(i, i + 20).join(',');
       try {
-        const rr = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,tags,listing_type_id,status,shipping,catalog_listing,catalog_product_id,user_product_id,seller_id,price`, { headers: cab });
+        const rr = await fetchItemsMulti(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,tags,listing_type_id,status,shipping,catalog_listing,catalog_product_id,user_product_id,seller_id,price`, { headers: cab });
         const jj = await rr.json();
         (Array.isArray(jj) ? jj : []).forEach(w => {
           const b = w && w.body; if (!b || !b.id) return;
@@ -2001,7 +2001,7 @@ app.get('/ml/raio-x', exigirLogin, async (req, res) => {
     for (let i = 0; i < ids.length; i += 20) {
       const lote = ids.slice(i, i + 20).join(',');
       try {
-        const rr = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,tags,health,listing_type_id,status,shipping,sold_quantity,available_quantity`, { headers: cab });
+        const rr = await fetchItemsMulti(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,tags,health,listing_type_id,status,shipping,sold_quantity,available_quantity`, { headers: cab });
         const jj = await rr.json();
         (Array.isArray(jj) ? jj : []).forEach(w => {
           const b = w && w.body; if (!b) return;
@@ -3325,6 +3325,33 @@ function extrairSku(it) {
   if (a) return a.value_name || (a.values && a.values[0] && a.values[0].name) || '';
   return '';
 }
+/* 21/12 (Felipe: Doca mostrando estoque 0 na TorvShop com 55 aptas no ML): o ML passou a responder 403 "ResourceDeprecated -
+   client no longer allowed to consume this resource" no multiget /items?ids=... (todas as lojas) e a sincronização
+   inteira falhava em "Falha ao buscar detalhes dos itens" - o estoque ficava congelado na última leitura boa (10/12 TorvShop,
+   14/12 Dor Block). Este helper tenta o multiget normal e, se vier 403, busca item por item em /items/{id} (que segue
+   liberado), 5 por vez, e devolve no MESMO formato do multiget ([{code, body}]) - quem chama não muda nada. */
+async function fetchItemsMulti(url, opts) {
+  const r = await fetch(url, opts);
+  if (r.status !== 403) return r;
+  const u = new URL(url);
+  const ids = (u.searchParams.get('ids') || '').split(',').filter(Boolean);
+  const attrs = u.searchParams.get('attributes');
+  const out = [];
+  for (let i = 0; i < ids.length; i += 5) {
+    const lote = ids.slice(i, i + 5);
+    const rs = await Promise.all(lote.map(async id => {
+      for (let t = 0; t < 3; t++) {
+        const ri = await fetch(`https://api.mercadolibre.com/items/${id}${attrs ? `?attributes=${attrs}` : ''}`, opts);
+        if (ri.status === 429) { await sleep(1500 * (t + 1)); continue; }
+        let body = null; try { body = await ri.json(); } catch (e) {}
+        return { code: ri.status, body };
+      }
+      return { code: 429, body: null };
+    }));
+    out.push(...rs);
+  }
+  return { ok: true, status: 200, json: async () => out };
+}
 async function buscarItensDoVendedor(loja, accessToken, mlUserId) {
   const ids = [];
   let offset = 0;
@@ -3341,7 +3368,7 @@ async function buscarItensDoVendedor(loja, accessToken, mlUserId) {
   const detalhes = [];
   for (let i = 0; i < ids.length; i += 20) {
     const lote = ids.slice(i, i + 20).join(',');
-    const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}`, {
+    const r = await fetchItemsMulti(`https://api.mercadolibre.com/items?ids=${lote}`, {
       headers: { Authorization: `Bearer ${accessToken}` }
     });
     const j = await r.json();
@@ -4915,7 +4942,7 @@ async function buscarResumoFinanceiro(loja, de, ate, onProgress) {
     const idsParaPeso = [...itensVendidos.keys()];
     for (let i = 0; i < idsParaPeso.length; i += 20) {
       const lote = idsParaPeso.slice(i, i + 20).join(',');
-      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,attributes`, { headers: { Authorization: `Bearer ${accessToken}` } });
+      const r = await fetchItemsMulti(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,attributes`, { headers: { Authorization: `Bearer ${accessToken}` } });
       const j2 = await r.json();
       (j2 || []).forEach(entry => {
         if (entry.code !== 200) return;
@@ -4941,7 +4968,7 @@ async function buscarResumoFinanceiro(loja, de, ate, onProgress) {
       const dadosItem = new Map();
       for (let i = 0; i < idsSemSaleFee.length; i += 20) {
         const lote = idsSemSaleFee.slice(i, i + 20).join(',');
-        const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,price,category_id,listing_type_id,site_id`, { headers: { Authorization: `Bearer ${accessToken}` } });
+        const r = await fetchItemsMulti(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,price,category_id,listing_type_id,site_id`, { headers: { Authorization: `Bearer ${accessToken}` } });
         const j2 = await r.json();
         (j2 || []).forEach(entry => { if (entry.code === 200) dadosItem.set(entry.body.id, entry.body); });
       }
@@ -5070,7 +5097,7 @@ async function buscarResumoFinanceiro(loja, de, ate, onProgress) {
     const titulos = {};
     for (let i = 0; i < idsUnicos.length; i += 20) {
       const lote = idsUnicos.slice(i, i + 20).join(',');
-      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,title`, { headers: { Authorization: `Bearer ${accessToken}` } });
+      const r = await fetchItemsMulti(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,title`, { headers: { Authorization: `Bearer ${accessToken}` } });
       const j2 = await r.json();
       (j2 || []).forEach(entry => { if (entry.code === 200) titulos[entry.body.id] = entry.body.title; });
     }
@@ -5200,7 +5227,7 @@ app.get('/perguntas', async (req, res) => {
     const itens = {};
     for (let i = 0; i < itemIds.length; i += 20) {
       const lote = itemIds.slice(i, i + 20).join(',');
-      const r = await fetch(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,title,thumbnail,permalink`, {
+      const r = await fetchItemsMulti(`https://api.mercadolibre.com/items?ids=${lote}&attributes=id,title,thumbnail,permalink`, {
         headers: { Authorization: `Bearer ${accessToken}` }
       });
       const j = await r.json();
