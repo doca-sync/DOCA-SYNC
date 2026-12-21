@@ -54,6 +54,10 @@ nav{display:flex;gap:3px;margin-left:auto;overflow-x:auto;scrollbar-width:none;-
 nav::-webkit-scrollbar{display:none}
 nav button{font-size:13px;font-weight:700;padding:8px 14px;border-radius:99px;
   color:rgba(255,255,255,.6);white-space:nowrap;transition:.15s;flex:none;letter-spacing:.03em}
+/* v499: com 13 abas o menu estourava a largura e a última (Mike) ficava cortada ("MI") - encolhe um pouco os botões em telas
+   menores que 1900px pra todas as abas caberem. */
+nav{min-width:0}
+@media(max-width:1900px){nav button{padding:8px 8px;font-size:12px;letter-spacing:.01em}nav{gap:1px}}
 nav button:hover{color:#fff;background:rgba(190,190,193,.18)}
 nav button[aria-selected=true]{color:var(--night);background:var(--gold)}
 .filebar{background:var(--night2);border-bottom:1px solid rgba(190,190,193,.2);padding:9px 0}
@@ -493,7 +497,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v496</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v499</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -563,7 +567,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-const STORES=["TorvStore","Dor Block","Orbix Brasil","TorvShop"];
+const STORES=["TorvStore","Dor Block","Orbix Brasil","TorvShop","Catrex Tools"];
 /* dia do mês de fechamento/vencimento do ciclo de fatura do Mercado Livre, por loja - pedido do
    Felipe 24/08, cada loja tem um ciclo diferente. Usado só pra ESTIMAR o vencimento de uma fatura
    ainda em período aberto (o Mercado Livre não informa vencimento real até fechar o período - ver
@@ -617,16 +621,18 @@ const OWNERSHIP_LOJA={
   'TorvStore':{felipe:50,thiago:50},
   'Dor Block':{felipe:50,thiago:50},
   'Orbix Brasil':{felipe:100/3,thiago:100/3,paulo:100/3},
-  'TorvShop':{felipe:50,thiago:50}
+  'TorvShop':{felipe:50,thiago:50},
+  // 20/12: Catrex Tools = Felipe, Thiago e Mathaus (divisão em partes iguais por enquanto - ajustar se for diferente)
+  'Catrex Tools':{felipe:100/3,thiago:100/3,mathaus:100/3}
 };
 // MUDOU 01/10 (Felipe: "retire por favor a questão de reinvestimento da torvshop, por enquanto
 // vamos considerar retiradas pra ela"): TorvShop deixa de ser 'reserva' (acumula/reinveste, sem
 // retirada de sócio) e passa a ser 'distribui' igual as outras 3 lojas - 100% da margem líquida
 // do mês dela também vira base de retirada pros sócios. "Por enquanto" = Felipe pode pedir pra
 // voltar a ser 'reserva' depois, é só trocar essa linha de volta.
-const PAPEL_CAIXA_LOJA={'TorvStore':'distribui','Dor Block':'distribui','Orbix Brasil':'distribui','TorvShop':'distribui'};
-const GRUPOS_CAIXA=[['TorvStore','Dor Block','TorvShop'],['Orbix Brasil']];
-const NOME_SOCIO={felipe:'Felipe',thiago:'Thiago',paulo:'Paulo'};
+const PAPEL_CAIXA_LOJA={'TorvStore':'distribui','Dor Block':'distribui','Orbix Brasil':'distribui','TorvShop':'distribui','Catrex Tools':'distribui'};
+const GRUPOS_CAIXA=[['TorvStore','Dor Block','TorvShop'],['Orbix Brasil'],['Catrex Tools']];
+const NOME_SOCIO={felipe:'Felipe',thiago:'Thiago',paulo:'Paulo',mathaus:'Mathaus'};
 function sociosDaLoja(loja){ return Object.keys(OWNERSHIP_LOJA[loja]||{felipe:50,thiago:50}); }
 /* base distribuível como retirada = a própria margem líquida da loja (cada loja já desconta só a
    despesa dela mesma dentro da margem líquida - ver despesasPeriodoLoja/calcularMargensResumo,
@@ -9492,7 +9498,7 @@ const LOJAS_RETIRADA=STORES.filter(l=>PAPEL_CAIXA_LOJA[l]!=='reserva');
 function sociosUniao(){
   const set=new Set();
   LOJAS_RETIRADA.forEach(l=>sociosDaLoja(l).forEach(s=>set.add(s)));
-  const ordem=['felipe','thiago','paulo'];
+  const ordem=['felipe','thiago','paulo','mathaus'];
   return [...set].sort((a,b)=>(ordem.indexOf(a)<0?99:ordem.indexOf(a))-(ordem.indexOf(b)<0?99:ordem.indexOf(b)));
 }
 function lojasDoSocio(socio){ return LOJAS_RETIRADA.filter(l=>OWNERSHIP_LOJA[l]&&Object.prototype.hasOwnProperty.call(OWNERSHIP_LOJA[l],socio)); }
@@ -13257,6 +13263,34 @@ function renderAll(){
     try{ fn(); }catch(err){ console.error('Erro ao renderizar '+nome,err); toast('⚠ Erro ao atualizar a aba '+nome+'. Recarregue a página.'); }
   });
 }
+/* v498 (Felipe: loja TorvShop agora se chama "House of Decants" no Mercado Livre): troca só o NOME EXIBIDO na tela.
+   O nome interno continua "TorvShop" (chave dos dados, do servidor, das variáveis do Render e do histórico) - por
+   isso nada quebra. Roda sobre os textos (e opções de seleção) conforme a tela é desenhada. */
+const NOME_EXIBIDO_LOJA={'TorvShop':'House of Decants'};
+(function(){
+  const re=/TorvShop/gi; const novo=NOME_EXIBIDO_LOJA['TorvShop'];
+  function trocar(no){
+    if(!no) return;
+    if(no.nodeType===3){
+      const p=no.parentNode; if(!p) return;
+      const tag=p.nodeName; if(tag==='SCRIPT'||tag==='STYLE'||tag==='TEXTAREA') return;
+      if(re.test(no.nodeValue)){ re.lastIndex=0; no.nodeValue=no.nodeValue.replace(re,novo); } re.lastIndex=0;
+      return;
+    }
+    if(no.nodeType!==1) return;
+    const tag=no.nodeName; if(tag==='SCRIPT'||tag==='STYLE'||tag==='TEXTAREA') return;
+    const w=document.createTreeWalker(no,NodeFilter.SHOW_TEXT,null);
+    let n; while((n=w.nextNode())){ const p=n.parentNode; if(p&&(p.nodeName==='SCRIPT'||p.nodeName==='STYLE'||p.nodeName==='TEXTAREA')) continue; if(re.test(n.nodeValue)){ re.lastIndex=0; n.nodeValue=n.nodeValue.replace(re,novo); } re.lastIndex=0; }
+  }
+  const obs=new MutationObserver(muts=>{
+    muts.forEach(m=>{
+      if(m.type==='characterData') trocar(m.target);
+      else m.addedNodes.forEach(trocar);
+    });
+  });
+  obs.observe(document.body,{childList:true,subtree:true,characterData:true});
+  trocar(document.body);
+})();
 /* ---------- init ---------- */
 function irParaSub(nome){
   document.querySelectorAll('#subFull button').forEach(x=>x.setAttribute('aria-selected',x.dataset.sub===nome?'true':'false'));
@@ -13269,6 +13303,7 @@ function irParaAba(nome){
   const b=document.querySelector('#mainNav button[data-tab='+nome+']'); if(!b) return;
   document.querySelectorAll('#mainNav button').forEach(x=>x.setAttribute('aria-selected','false'));
   b.setAttribute('aria-selected','true');
+  try{ b.scrollIntoView({inline:'nearest',block:'nearest'}); }catch(e){}
   document.querySelectorAll('.tabpanel').forEach(p=>p.classList.add('hidden'));
   const p=document.getElementById('tab-'+nome); if(p) p.classList.remove('hidden');
   if(sub) irParaSub(sub);

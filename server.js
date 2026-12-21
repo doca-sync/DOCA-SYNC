@@ -5564,6 +5564,16 @@ function concorrenciaEntrouAgora(statusAntes, statusDepois, precoAntes, precoDep
      continuam na assinatura só pra não quebrar quem chama, mas não são mais usados. */
   return !antesTinha && depoisTem;
 }
+/* 21/12 (Felipe: SKUs da TorvShop apareciam sem estoque no Doca, com estoque no ML - leitura de 10/12): mostra as
+   últimas sincronizações da loja (quando começaram/terminaram, quantos itens, qual erro). Ex: /debug/sync-log?loja=TorvShop */
+app.get('/debug/sync-log', async (req, res) => {
+  try {
+    const loja = req.query.loja;
+    if (!LOJAS_VALIDAS.includes(loja)) return res.status(400).json({ ok: false, erro: 'loja invalida' });
+    const r = await pool.query('select * from ml_sync_log where loja = $1 order by id desc limit 15', [loja]);
+    res.json({ ok: true, loja, ultimas: r.rows });
+  } catch (e) { res.status(200).json({ ok: false, erro: e.message }); }
+});
 app.post('/sugestao/resposta', async (req, res) => {
   try {
     const { tipo, texto, titulo } = req.body || {};
