@@ -2393,6 +2393,42 @@ const configurarRelatoriosMpDiario = async (req, res) => {
 // 23/12: também em GET (dá pra abrir direto no navegador, sem precisar de POST) - Felipe configurando a Catrex Tools
 app.post('/mp/relatorios/configurar-diario', configurarRelatoriosMpDiario);
 app.get('/mp/relatorios/configurar-diario', configurarRelatoriosMpDiario);
+/* 23/12 (Catrex Tools, conta nova no Mercado Pago): o relatório "Dinheiro em conta" (settlement_report, base do "A receber")
+   não aceita pedido sem uma CONFIGURAÇÃO de colunas já criada ("Columns required") - as outras lojas já tinham a config.
+   Esta rota (GET, abre no navegador) tenta o pedido; se faltar config, cria uma com as colunas que o Doca lê
+   (SETTLEMENT_NET_AMOUNT, IS_RELEASED, MONEY_RELEASE_DATE etc) e tenta o pedido de novo. Mostra tudo que o Mercado Pago respondeu.
+   Ex: /mp/relatorios/preparar-settlement?loja=Catrex%20Tools */
+app.get('/mp/relatorios/preparar-settlement', async (req, res) => {
+  try {
+    const loja = lojaPorApelido(req.query.loja);
+    if (!loja) return res.status(400).json({ ok: false, erro: `Parametro "loja" invalido. Use um de: ${LOJAS_VALIDAS.join(', ')}` });
+    const dias = 60;
+    const diaUTC = (d) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    const fmtSemMs = (d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const fim = fimHojeBRT();
+    const inicio = diaUTC(new Date(fim.getTime() - dias * 864e5));
+    const pedir = async () => {
+      const r = await mpFetch(loja, '/v1/account/settlement_report', { method: 'POST', body: JSON.stringify({ begin_date: fmtSemMs(inicio), end_date: fmtSemMs(fim) }) });
+      const corpo = await r.json().catch(() => null);
+      return { status: r.status, corpo };
+    };
+    const tentativa1 = await pedir();
+    if (tentativa1.status >= 200 && tentativa1.status < 300) return res.json({ ok: true, loja, passo: 'pedido direto funcionou', tentativa1 });
+    const cols = ['EXTERNAL_REFERENCE','SOURCE_ID','USER_ID','PAYMENT_METHOD_TYPE','PAYMENT_METHOD','SITE','TRANSACTION_TYPE','TRANSACTION_AMOUNT','TRANSACTION_CURRENCY','TRANSACTION_DATE','FEE_AMOUNT','SETTLEMENT_NET_AMOUNT','SETTLEMENT_CURRENCY','SETTLEMENT_DATE','REAL_AMOUNT','COUPON_AMOUNT','ORDER_ID','SHIPPING_ID','PACK_ID','IS_RELEASED','MONEY_RELEASE_DATE'];
+    const config = {
+      file_name_prefix: `settlement-report-${normalizarChaveLoja(loja)}`,
+      display_timezone: 'GMT-03',
+      coupon_detailed: true, include_withdraw: true, shipping_detail: true, refund_detailed: true,
+      show_fee_prevision: false, show_chargeback_cancel: false,
+      frequency: { type: 'daily', hour: 6, value: 1 },
+      columns: cols.map(key => ({ key }))
+    };
+    const rCfg = await mpFetch(loja, '/v1/account/settlement_report/config', { method: 'POST', body: JSON.stringify(config) });
+    const corpoCfg = await rCfg.json().catch(() => null);
+    const tentativa2 = await pedir();
+    res.json({ ok: true, loja, tentativa1, criarConfig: { status: rCfg.status, corpo: corpoCfg }, tentativa2 });
+  } catch (e) { res.status(500).json({ ok: false, erro: e.message }); }
+});
 app.post('/debug/mp/relatorio/pedir', async (req, res) => {
   try {
     const loja = req.query.loja;
