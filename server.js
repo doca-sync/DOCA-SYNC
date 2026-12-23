@@ -130,7 +130,7 @@ function exigirLogin(req, res, next) {
   res.set('WWW-Authenticate', 'Basic realm="Doca"');
   res.status(401).send('Login necessario.');
 }
-const LOJAS_VALIDAS = ['TorvStore', 'Dor Block', 'Orbix Brasil', 'TorvShop'];
+const LOJAS_VALIDAS = ['TorvStore', 'Dor Block', 'Orbix Brasil', 'TorvShop', 'Catrex Tools'];
 /* "Dor Block" -> "DOR_BLOCK", "Orbix Brasil" -> "ORBIX_BRASIL" etc. — usado pra montar o nome
    das variaveis de ambiente especificas de cada loja. */
 function normalizarChaveLoja(loja) {
