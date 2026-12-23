@@ -2349,7 +2349,7 @@ app.get('/mp/webhook/relatorio', (req, res) => res.sendStatus(200));
    algum pedido anterior), sem chute nenhum. So' cai pra POST com um payload minimo (sem columns -
    nesse caso a API parece aceitar um padrao, ja que so' reclamou de columns quando tinha outros
    campos junto) na primeira vez, quando ainda nao existe config nenhuma (GET 404). */
-app.post('/mp/relatorios/configurar-diario', async (req, res) => {
+const configurarRelatoriosMpDiario = async (req, res) => {
   try {
     const loja = lojaPorApelido(req.params.loja || req.query.loja);
     if (!loja) return res.status(400).json({ ok: false, erro: `Parametro "loja" invalido. Use um de: ${LOJAS_VALIDAS.join(', ')}` });
@@ -2389,7 +2389,10 @@ app.post('/mp/relatorios/configurar-diario', async (req, res) => {
     }
     res.json({ ok: true, loja, resultados });
   } catch (e) { res.status(500).json({ ok: false, erro: e.message }); }
-});
+};
+// 23/12: também em GET (dá pra abrir direto no navegador, sem precisar de POST) - Felipe configurando a Catrex Tools
+app.post('/mp/relatorios/configurar-diario', configurarRelatoriosMpDiario);
+app.get('/mp/relatorios/configurar-diario', configurarRelatoriosMpDiario);
 app.post('/debug/mp/relatorio/pedir', async (req, res) => {
   try {
     const loja = req.query.loja;
