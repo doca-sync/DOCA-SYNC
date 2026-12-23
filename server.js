@@ -3330,6 +3330,13 @@ function extrairSku(it) {
    inteira falhava em "Falha ao buscar detalhes dos itens" - o estoque ficava congelado na última leitura boa (10/12 TorvShop,
    14/12 Dor Block). Este helper tenta o multiget normal e, se vier 403, busca item por item em /items/{id} (que segue
    liberado), 5 por vez, e devolve no MESMO formato do multiget ([{code, body}]) - quem chama não muda nada. */
+/* 23/12: o ML às vezes devolve uma página HTML (bloqueio/limite/instabilidade) em vez de JSON, e o erro virava só
+   "Unexpected token '<'" sem dizer qual chamada nem o status. Agora diz qual chamada, o status HTTP e o começo da resposta. */
+async function jsonDoML(r, contexto) {
+  const t = await r.text();
+  try { return JSON.parse(t); }
+  catch (e) { throw new Error(`${contexto} respondeu status ${r.status} com algo que não é JSON: ${String(t).replace(/\s+/g, ' ').slice(0, 160)}`); }
+}
 async function fetchItemsMulti(url, opts) {
   const r = await fetch(url, opts);
   if (r.status !== 403) return r;
@@ -3350,7 +3357,7 @@ async function fetchItemsMulti(url, opts) {
     }));
     out.push(...rs);
   }
-  return { ok: true, status: 200, json: async () => out };
+  return { ok: true, status: 200, json: async () => out, text: async () => JSON.stringify(out) };
 }
 async function buscarItensDoVendedor(loja, accessToken, mlUserId) {
   const ids = [];
@@ -3359,7 +3366,7 @@ async function buscarItensDoVendedor(loja, accessToken, mlUserId) {
   while (true) {
     const url = `https://api.mercadolibre.com/users/${mlUserId}/items/search?offset=${offset}&limit=${limit}`;
     const r = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-    const j = await r.json();
+    const j = await jsonDoML(r, 'Listagem de itens (users/items/search)');
     if (!r.ok) throw new Error('Falha ao listar itens: ' + JSON.stringify(j));
     ids.push(...(j.results || []));
     offset += limit;
@@ -3371,7 +3378,7 @@ async function buscarItensDoVendedor(loja, accessToken, mlUserId) {
     const r = await fetchItemsMulti(`https://api.mercadolibre.com/items?ids=${lote}`, {
       headers: { Authorization: `Bearer ${accessToken}` }
     });
-    const j = await r.json();
+    const j = await jsonDoML(r, 'Detalhes dos itens (items?ids)');
     if (!r.ok) throw new Error('Falha ao buscar detalhes dos itens: ' + JSON.stringify(j));
     j.forEach(entry => { if (entry.code === 200) detalhes.push(entry.body); });
   }
