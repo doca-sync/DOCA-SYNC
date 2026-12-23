@@ -3339,7 +3339,8 @@ async function jsonDoML(r, contexto) {
 }
 async function fetchItemsMulti(url, opts) {
   const r = await fetch(url, opts);
-  if (r.status !== 403) return r;
+  // 403 (ResourceDeprecated, 21/12) e agora 410 Gone (23/12): o ML foi desligando o multiget aos poucos
+  if (r.status !== 403 && r.status !== 410 && r.status !== 404) return r;
   const u = new URL(url);
   const ids = (u.searchParams.get('ids') || '').split(',').filter(Boolean);
   const attrs = u.searchParams.get('attributes');
