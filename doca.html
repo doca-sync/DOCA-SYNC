@@ -497,7 +497,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v499</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v500</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -13252,9 +13252,11 @@ function renderPromocoes(){
    chamava renderAll() que redesenhava as ~20 abas de uma vez, mesmo as escondidas. Agora só desenha as
    seções sempre necessárias + a aba que está na tela; as outras são desenhadas quando você abre a aba
    (irParaAba -> renderAll). Terceiro campo = aba dona da seção (null = sempre). */
+let abasRenderizadas={}; // v500: aba -> true se já está desenhada com os dados atuais (qualquer renderAll() "suja" as outras)
 function renderAll(){
   const btnAtiva=document.querySelector('#mainNav button[aria-selected="true"]');
   const abaAtiva=btnAtiva?btnAtiva.dataset.tab:'tarefas';
+  abasRenderizadas={[abaAtiva]:true};
   const secoes=[['bloqueio',renderBloqueio,null],['avisos',renderAvisos,null],['tarefas',renderTarefas,null],['onboarding',renderOnboard,null],['visão geral',renderDashboard,'dashboard'],
    ['produtos',renderProdutos,'produtos'],['comprar',renderComprar,'comprar'],['coletar',renderColetar,'coletar'],['notas fiscais',renderNotasFiscais,'notasfiscais'],['finanças',renderFinancas,'financas'],['ads',renderAds,'ads'],['promoções',renderPromocoes,'promocoes'],
    ['previsão FULL',renderPrevisao,'full'],['envios',renderEnvio,'full'],['ruptura',renderRuptura,'full'],['estoque mínimo',renderEstoqueMinimo,'estoqueminimo'],['amauri',renderAmauri,'amauri'],['mike',renderMike,'mike'],['barra',updateFileStatus,null],['menu',atualizarBadgeTarefas,null]];
@@ -13307,7 +13309,7 @@ function irParaAba(nome){
   document.querySelectorAll('.tabpanel').forEach(p=>p.classList.add('hidden'));
   const p=document.getElementById('tab-'+nome); if(p) p.classList.remove('hidden');
   if(sub) irParaSub(sub);
-  renderAll(); // v496: desenha só a aba que acabou de abrir (as outras ficam sem redesenhar)
+  if(!abasRenderizadas[nome]) renderAll(); // v496/v500: desenha a aba que acabou de abrir só se ela estiver desatualizada (revisitar sem mudança = instantâneo)
   if(nome==='tarefas') mostrarAlertaTarefasDoDia();
   if(nome==='financas') mostrarAlertaDespesasDoDia();
   try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){}
@@ -13398,13 +13400,15 @@ tentarReconectar().then(()=>{
        (ou voltasse de outra aba/janela), nunca mais atualizava sozinha. Agora também roda de novo
        a cada 10 minutos enquanto a aba está visível, e ao voltar pra aba depois de 5+ minutos
        longe (ver sincronizarProdutosPeriodico abaixo). */
+/* v500: durante a sincronização o Doca redesenhava a aba Produtos (grande) duas vezes por loja mesmo escondida - agora só se ela estiver na tela. */
+function renderProdutosSeVisivel(){ const b=document.querySelector('#mainNav button[aria-selected="true"]'); if(b&&b.dataset.tab==='produtos') renderProdutos(); }
 let sincProdutosRodando=false, ultimaSincProdutos=0;
 async function sincronizarProdutosTodasAsLojas(){
   if(sincProdutosRodando||!backendUrl()) return;
   sincProdutosRodando=true;
   try{
     for(const loja of STORES){
-      mlSincronizandoAgora[loja]=true; renderProdutos();
+      mlSincronizandoAgora[loja]=true; renderProdutosSeVisivel();
       try{
         const resultado=await mlSincronizarLoja(loja);
         aplicarSincronizacaoAutomatica(resultado);
@@ -13413,7 +13417,7 @@ async function sincronizarProdutosTodasAsLojas(){
         console.error(`Sincronização automática com o Mercado Livre falhou (loja ${loja}):`,e.message);
         mlUltimoErroAuto[loja]=e.message;
       }finally{
-        mlSincronizandoAgora[loja]=false; renderProdutos();
+        mlSincronizandoAgora[loja]=false; renderProdutosSeVisivel(); abasRenderizadas.produtos=false;
       }
     }
   }finally{
