@@ -497,7 +497,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v500</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v501</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -5313,10 +5313,16 @@ function renderProdutos(){
   });
   /* sempre ranqueado por curva de vendas (maior média diária primeiro) — sem opção de trocar,
      é o que mais importa pra decidir prioridade de reposição/atenção. */
+  /* v501 (Felipe: aba Produtos lenta pra abrir e pra digitar na busca): (1) a média de vendas era recalculada a CADA comparação
+     do sort (milhares de vezes) - agora calcula 1x por produto; (2) desenha só os primeiros 60 SKUs (botão "Mostrar mais");
+     (3) a busca espera 250ms depois da última letra antes de redesenhar. */
+  const mediaCache=new Map(); filtrados.forEach(p=>mediaCache.set(p,mediaVendasDiaria(p)||0));
   const lista=[...filtrados].sort((a,b)=>{
-    const ma=mediaVendasDiaria(a)||0, mb=mediaVendasDiaria(b)||0;
+    const ma=mediaCache.get(a), mb=mediaCache.get(b);
     return mb-ma||a.loja.localeCompare(b.loja)||a.sku.localeCompare(b.sku);
   });
+  const LIM_LINHAS=filtro.limite||60;
+  const visiveis=lista.slice(0,LIM_LINHAS);
   /* NOVO 28/09 (Felipe: "da pra colocar algo no doca pra saber se ja foi atualizado?"): linha de
      status logo abaixo do título, calculada a partir de mlAtualizadoEm real (hora que o backend
      de fato bateu na API do Mercado Livre pra esses produtos filtrados) - não é a hora que a tela
@@ -5352,7 +5358,7 @@ function renderProdutos(){
       <thead><tr><th>Loja</th><th title="Passe o mouse sobre o SKU pra ver código do produto e fornecedor">SKU</th><th>Custo</th>
       <th>Vendas/dia</th>
       <th>Comprar</th><th>Coletar</th><th>Local</th><th>Reservado</th><th>Disponível*</th><th title="Vem do botão Atualizar (Mercado Livre)">Aptas Full</th><th title="Em transferência (API) + próximos programados (Doca). Passe o mouse pra ver o detalhe">A Caminho</th><th>Valor estoque</th><th></th></tr></thead>
-      <tbody>${lista.length?lista.map(p=>{
+      <tbody>${lista.length?visiveis.map(p=>{
         const m=mediaVendasDiaria(p);
         const mProp=mediaVendasDiariaPropria(p);
         const dicaSku=(p.codigo||'')+(p.fornecedor?' · Fornecedor: '+p.fornecedor:'');
@@ -5382,20 +5388,25 @@ function renderProdutos(){
             ${fk.emProcessamento?`<span class="obs">Entrada pendente = confirmado como FULL, aguardando o Mercado Livre registrar o recebimento (some sozinho conforme o log real de recebimento do ML aparece, ou em até 5 dias).</span>`:''}</span></span>`;})():(p.mlTransferencia!=null?fmtInt(p.mlTransferencia||0):'<span class="muted">—</span>')}</td>
           <td class="num" title="Estoque local e disponível: ${fmtMoney(valorEstoqueDetalhado(p).local)} · No FULL: ${fmtMoney(valorEstoqueDetalhado(p).full)}">${fmtMoney(valorEstoqueDetalhado(p).total)}</td>
           <td><button class="btn sm" data-manage="${p.id}">Gerenciar</button></td>
-        </tr>`;}).join(''):`<tr><td colspan="13" class="empty">Nenhum SKU encontrado.</td></tr>`}</tbody>
+        </tr>`;}).join('')+(lista.length>visiveis.length?`<tr><td colspan="13" style="text-align:center;padding:14px"><button class="btn" id="btnMaisProdutos">Mostrar mais (${visiveis.length} de ${lista.length} SKUs)</button> <button class="btn" id="btnTodosProdutos">Mostrar todos</button></td></tr>`:''):`<tr><td colspan="13" class="empty">Nenhum SKU encontrado.</td></tr>`}</tbody>
     </table></div>
     <p class="hint"><b>Coletar</b> e <b>Local</b> mostram o total físico (no fornecedor e no galpão). <b>Reservado</b> é a parte disso que já tem destino num envio — ele não soma, se sobrepõe. *<b>Disponível</b> = o que ainda está livre pra ser reservado num próximo envio.</p>`;
-  document.getElementById('filtroLoja').onchange=e=>{ filtro.loja=e.target.value; renderProdutos(); };
+  document.getElementById('filtroLoja').onchange=e=>{ filtro.loja=e.target.value; filtro.limite=60; renderProdutos(); };
+  const btnMaisP=document.getElementById('btnMaisProdutos'); if(btnMaisP) btnMaisP.onclick=()=>{ filtro.limite=(filtro.limite||60)+120; renderProdutos(); };
+  const btnTodosP=document.getElementById('btnTodosProdutos'); if(btnTodosP) btnTodosP.onclick=()=>{ filtro.limite=100000; renderProdutos(); };
   const filtroMostrarAusentes=document.getElementById('filtroMostrarAusentes');
   if(filtroMostrarAusentes) filtroMostrarAusentes.onchange=e=>{ filtro.mostrarAusentes=e.target.checked; renderProdutos(); };
   document.getElementById('filtroBusca').oninput=e=>{
-    filtro.busca=e.target.value;
+    filtro.busca=e.target.value; filtro.limite=60;
     const pos=e.target.selectionStart;
-    renderProdutos();
-    /* renderProdutos recria o <input> do zero (reescreve o innerHTML inteiro) - sem isso o
-       campo perdia o foco a cada letra digitada, deixando so digitar 1 caractere por vez. */
-    const novo=document.getElementById('filtroBusca');
-    if(novo){ novo.focus(); novo.setSelectionRange(pos,pos); }
+    clearTimeout(window._tBuscaProd);
+    window._tBuscaProd=setTimeout(()=>{
+      renderProdutos();
+      /* renderProdutos recria o <input> do zero (reescreve o innerHTML inteiro) - sem isso o
+         campo perdia o foco a cada letra digitada, deixando so digitar 1 caractere por vez. */
+      const novo=document.getElementById('filtroBusca');
+      if(novo){ novo.focus(); novo.setSelectionRange(pos,pos); }
+    },250);
   };
   document.getElementById('btnNovoSku').onclick=()=>openProdutoModal(null,filtro.loja!=='todas'?filtro.loja:null);
   document.getElementById('btnConferencia').onclick=imprimirConferenciaEstoque;
