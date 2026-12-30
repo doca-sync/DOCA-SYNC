@@ -13276,7 +13276,7 @@ function renderPromocoes(){
             <td class="mono">${esc(p.sku||p.codigo||'')}</td>
             <td>${statusTxt}</td>
             <td class="num">${fmtMoney(precoBase)}${precoEfetivoDiferente?`<div class="hint" style="margin:2px 0 0" title="Preço efetivo agora, já com alguma promoção ativa aplicada - o desconto configurado usa o preço real (${fmtMoney(precoBase)}), não este">vendendo por ${fmtMoney(p.mlPreco)}</div>`:''}</td>
-            <td class="num">${fixo19?'<span class="muted">—</span>':(travado
+            <td class="num">${(!fixo19&&p.mlItemId&&!p.mlAusente&&!p.descontoManual&&ehDecantProduto(p))?`<span class="badge okv" style="margin-right:6px" title="Porcentagem automática: (custo + R$ 6,85) ÷ 0,35. Se você editar à mão, deixa de ser automática.">🤖 auto</span>`:''}${fixo19?'<span class="muted">—</span>':(travado
               ?`<span class="mono">${p.descontoPromocao}%</span> <button class="btn sm" data-destravardesconto="${p.id}" title="Destravar pra editar só este produto">🔒</button>`
               :`<input type="number" min="0" max="80" step="1" style="width:60px;text-align:right" value="${p.descontoPromocao!=null?p.descontoPromocao:''}" data-descontopromo="${p.id}" placeholder="%">`)}</td>
             <td class="num">${fixo19?'<span class="muted">—</span>':(final!=null?('<b>'+fmtMoney(final)+'</b>'):'<span class="muted">—</span>')}</td>
