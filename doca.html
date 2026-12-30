@@ -497,7 +497,7 @@ tr.l-env{background:rgba(163,163,163,.07)}
   <div class="wrap bar">
     <div class="mark">
       <div class="logo">D</div>
-      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v501</span></small></div>
+      <div><b>Doca</b><small>Abastecimento Full · Mercado Livre <span style="opacity:.35;font-size:9px" title="Confere se o arquivo mais recente foi mesmo publicado">v503</span></small></div>
     </div>
     <nav id="mainNav">
       <button data-tab="tarefas" aria-selected="true">Tarefas</button>
@@ -1580,7 +1580,41 @@ function limparMarcasFull(){
    atualização VISUAL é adiada até o campo perder o foco, pra não apagar o que está sendo digitado
    bem na hora. */
 let renderPendenteAposDigitar=false;
-function persist(){ ultimaAtividadeLocal=Date.now(); state.produtos.forEach(p=>{sincronizarLotes(p);sincronizarPedidos(p);}); reconciliarTudo(); limparMarcasFull(); saveToLocalStorage(); alteracaoLocal=true; if(fileHandle) saveToFile(); if(nuvemAuth) salvarNaNuvem(); if(usuarioDigitando()){ renderPendenteAposDigitar=true; return; } renderAll(); }
+/* v502 (Felipe: "tudo que for decant fazer promoção automática, e já deixar automático pros novos decants que entrarem"):
+   todo anúncio de DECANT (sku/título com "decan") sem desconto configurado recebe o desconto padrão dos decants
+   (state.promocoes.cfg.descontoDecant; se não definido, o desconto que a maioria dos decants já tem; senão 50%).
+   Roda a cada persist() - então decant novo que entra na sincronização já nasce com desconto e a automação do servidor
+   (2x por dia) coloca ele em campanha sozinha. Quem foi editado à mão na aba Promoções (descontoManual) não é mexido. */
+function ehDecantProduto(p){ return /decan/i.test(((p.sku||'')+' '+(p.titulo||'')+' '+(p.nome||'')+' '+(p.mlTitulo||''))); }
+function descontoPadraoDecant(){
+  const cfg=(state.promocoes&&state.promocoes.cfg)||{};
+  if(cfg.descontoDecant>0) return Math.min(80,Number(cfg.descontoDecant));
+  const cont={};
+  state.produtos.forEach(p=>{ if(ehDecantProduto(p)&&p.descontoPromocao>0) cont[p.descontoPromocao]=(cont[p.descontoPromocao]||0)+1; });
+  const top=Object.entries(cont).sort((a,b)=>b[1]-a[1])[0];
+  return top?Number(top[0]):50;
+}
+/* Preço-alvo do decant: (custo + frete 6,85) ÷ 0,35. Desconto = quanto precisa cair do preço base pra chegar nesse alvo
+   (arredondado pra baixo, assim o preço nunca fica abaixo do alvo). Sem custo cadastrado usa o % padrão. */
+const DECANT_FRETE=6.85, DECANT_MARGEM=0.35;
+function precoAlvoDecant(p){ const c=Number(p.custo); if(!(c>0)) return null; return (c+DECANT_FRETE)/DECANT_MARGEM; }
+function descontoCalculadoDecant(p){
+  const alvo=precoAlvoDecant(p); const base=(typeof p.mlPrecoBase==='number'?p.mlPrecoBase:p.mlPreco);
+  if(alvo==null||!(base>0)) return null;
+  if(base<=alvo) return 0;
+  return Math.max(1,Math.min(80,Math.floor((1-alvo/base)*100)));
+}
+function aplicarDescontoAutomaticoDecants(forcar){
+  let mudou=false; const d=descontoPadraoDecant();
+  state.produtos.forEach(p=>{
+    if(!p.mlItemId||p.mlAusente||p.descontoManual||!ehDecantProduto(p)) return;
+    const calc=descontoCalculadoDecant(p);
+    const novo=(calc==null)?((p.descontoPromocao>0&&!forcar)?p.descontoPromocao:d):calc;
+    if(p.descontoPromocao!==novo&&!(novo===0&&!(p.descontoPromocao>0))){ p.descontoPromocao=novo>0?novo:null; mudou=true; }
+  });
+  return mudou;
+}
+function persist(){ ultimaAtividadeLocal=Date.now(); try{ aplicarDescontoAutomaticoDecants(); }catch(e){} state.produtos.forEach(p=>{sincronizarLotes(p);sincronizarPedidos(p);}); reconciliarTudo(); limparMarcasFull(); saveToLocalStorage(); alteracaoLocal=true; if(fileHandle) saveToFile(); if(nuvemAuth) salvarNaNuvem(); if(usuarioDigitando()){ renderPendenteAposDigitar=true; return; } renderAll(); }
 document.addEventListener('focusout',()=>{
   if(!renderPendenteAposDigitar) return;
   setTimeout(()=>{ if(renderPendenteAposDigitar&&!usuarioDigitando()){ renderPendenteAposDigitar=false; renderAll(); } },50);
@@ -13209,6 +13243,13 @@ function renderPromocoes(){
       <button class="btn primary" id="btnPromoTodas" ${promocaoRodandoManual?'disabled':''} title="Roda agora a mesma automação que roda sozinha 2x por dia: anúncios ativos com desconto configurado e sem promoção entram numa campanha">${promocaoRodandoManual?'⏳ Rodando…':'🏷️ Entrar em campanha agora (todas as lojas)'}</button>
       <span class="hint" style="margin:0">Use quando criar anúncio novo e quiser que ele entre na promoção sem esperar a rodada automática.</span>
     </div>
+    <div class="card" style="margin-bottom:16px">
+      <b style="font-size:12.5px;letter-spacing:.05em;text-transform:uppercase">🧴 Decants — promoção automática</b>
+      <p class="hint" style="margin:6px 0 8px">Preço da promoção = (custo + R$ 6,85 de frete) ÷ 0,35. O desconto é calculado sozinho pra chegar nesse preço a partir do preço base do anúncio, inclusive nos decants novos, e a automação coloca nas campanhas. Quem você editar à mão na tabela não é alterado. O % abaixo só vale pra decant sem custo cadastrado.</p>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px">Desconto padrão (sem custo) (%)
+        <input type="number" id="promoDescontoDecant" min="1" max="80" step="1" style="width:70px;text-align:right" value="${descontoPadraoDecant()}"></label>
+      <button class="btn sm" id="btnAplicarDecants" style="margin-top:8px" title="Aplica o desconto padrão em TODOS os decants, inclusive os que já tinham outro desconto (menos os editados à mão)">Recalcular todos os decants agora</button>
+    </div>
     ${STORES.map(loja=>{
       const todos=produtosPromocaoTodos(loja);
       const acionaveis=produtosSemPromocao(loja).filter(p=>!precoEhFixo19(p));
@@ -13245,12 +13286,21 @@ function renderPromocoes(){
     }).join('')}
   `;
   const bPT=document.getElementById('btnPromoTodas'); if(bPT) bPT.onclick=()=>rodarPromocoesAgora(null);
+  const inpDD=document.getElementById('promoDescontoDecant');
+  if(inpDD) inpDD.onchange=e=>{ const v=Number(e.target.value); if(!(v>0)) return; snapshot('desconto padrão dos decants'); state.promocoes.cfg.descontoDecant=Math.min(80,v); persist(); toast('Desconto padrão dos decants: '+Math.min(80,v)+'%.'); };
+  const btnAD=document.getElementById('btnAplicarDecants');
+  if(btnAD) btnAD.onclick=()=>{
+    snapshot('recalcular desconto dos decants');
+    aplicarDescontoAutomaticoDecants(true);
+    persist(); toast('Descontos dos decants recalculados.');
+  };
   el.querySelectorAll('[data-promoloja]').forEach(b=>{ b.onclick=()=>rodarPromocoesAgora(b.dataset.promoloja); });
   el.querySelectorAll('[data-descontopromo]').forEach(inp=>{
     inp.onchange=e=>{
       const p=prodById(e.target.dataset.descontopromo); if(!p) return;
       const v=e.target.value===''?null:Number(e.target.value);
       p.descontoPromocao=(v!=null&&!isNaN(v)&&v>0)?Math.min(80,v):null;
+      p.descontoManual=true; // editado à mão: o automático dos decants não mexe mais neste
       promocaoDestravados.delete(p.id); // salvou - volta a travar sozinho
       persist();
     };
